@@ -1,3 +1,5 @@
+import {mountEditor} from './editor.js';
+
 const $ = id => document.getElementById(id);
 const number = new Intl.NumberFormat('ru-RU');
 const fmt = value => value == null ? '—' : number.format(value);
@@ -9,7 +11,12 @@ const statuses = {
   UNKNOWN:'Поиск не успел завершиться',
 };
 
-let example, scenario, result, objective = 'profit', ledgerRows = 30;
+const presets = {
+  workshop:{url:'/examples/workshop.json',title:'Производственный цех'},
+  site:{url:'/example.json',title:'Строительная площадка'},
+};
+const savedKey='rosl.planner.scenario.v2';
+let scenario, scenarioTitle, result, objective = 'profit', ledgerRows = 30;
 let cashPoints = [];
 const objectives = [...document.querySelectorAll('[data-objective]')];
 
@@ -56,24 +63,44 @@ function showSchedule(plan) {
   const horizon = result.horizon;
   const axis = create('div', undefined, 'schedule-axis');
   const scale = create('div', undefined, 'scale');
-  const ticks = Math.min(7, horizon);
-  for (let i = 0; i <= ticks; i += 1) scale.append(create('span', fmt(Math.floor(i * horizon / ticks))));
-  axis.append(create('span','Шаг'), scale);
+  const interval = Math.ceil(horizon / 7);
+  const ticks = [];
+  for (let step=0; step<horizon; step+=interval) ticks.push(step);
+  if (horizon-ticks.at(-1)<interval/2 && ticks.length>1) ticks.pop();
+  ticks.push(horizon);
+  for (const step of ticks) {
+    const marker = create('span',fmt(step));
+    marker.style.left=100*step/horizon+'%';
+    scale.append(marker);
+  }
+  axis.append(create('span','Исполнитель / шаг'), scale);
   element.append(axis);
-  for (const order of plan.orders) {
+  for (const resource of scenario.executors) {
+    const orders = plan.orders.filter(order => order.executor === resource.id);
     const row = create('div', undefined, 'schedule-row');
-    const label = create('span', order.id, 'schedule-name');
-    label.append(create('small', order.executor));
+    const label = create('span', resource.id, 'schedule-name');
+    label.append(create('small', 'Работ · '+fmt(orders.length)));
     const track = create('div', undefined, 'track');
     track.style.setProperty('--step', 100 / Math.min(horizon, 28) + '%');
-    const task = create('span', undefined, order.on_time ? 'task' : 'task late');
-    const labelText = 'Шаги ' + fmt(order.start) + '–' + fmt(order.end);
-    task.setAttribute('role','img');
-    task.setAttribute('aria-label', labelText);
-    task.title = labelText;
-    task.style.setProperty('--start', 100 * order.start / horizon + '%');
-    task.style.setProperty('--length', 100 * (order.end - order.start) / horizon + '%');
-    track.append(task);
+    const place = (bar,start,end) => {
+      bar.style.setProperty('--start', 100 * start / horizon + '%');
+      bar.style.setProperty('--length', 100 * (end - start) / horizon + '%');
+      track.append(bar);
+    };
+    for (const [start,end] of resource.unavailable??[]) {
+      if (start>=horizon) continue;
+      const bar = create('span',undefined,'task absence');
+      bar.title = 'Недоступен · шаги '+fmt(start)+'–'+fmt(end);
+      place(bar,start,Math.min(end,horizon));
+    }
+    for (const order of orders) {
+      const task = create('span', order.id, order.on_time ? 'task' : 'task late');
+      const labelText = order.id+' · шаги '+fmt(order.start)+'–'+fmt(order.end);
+      task.setAttribute('role','img');
+      task.setAttribute('aria-label', labelText);
+      task.title = labelText;
+      place(task,order.start,order.end);
+    }
     row.append(label,track);
     element.append(row);
   }
@@ -152,6 +179,9 @@ function showLedger(plan) {
 function render() {
   const plan = currentPlan();
   $('workspace').hidden = false;
+  $('scenario-name').textContent = scenarioTitle;
+  $('scenario-summary').textContent = fmt(result.horizon)+' шагов · '+fmt(scenario.orders.length)+' заказов · '+
+    fmt(scenario.executors.length)+' исполнителей';
   $('status').textContent = statuses[plan.status];
   $('plan-content').hidden = !plan.metrics;
   $('plan-message').hidden = !!plan.metrics;
@@ -184,7 +214,7 @@ async function request(path, options) {
   return data;
 }
 
-async function calculate(draft) {
+async function calculate(draft,title) {
   const oldStatus = $('status').textContent;
   $('calculate').disabled = true;
   $('status').textContent = 'Рассчитываем планы…';
@@ -193,6 +223,8 @@ async function calculate(draft) {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft),
     });
     scenario = draft;
+    scenarioTitle = title;
+    try {localStorage.setItem(savedKey,JSON.stringify({scenario,title}));} catch {}
     ledgerRows = 30;
     $('download').disabled = false;
     render();
@@ -212,13 +244,22 @@ for (const button of objectives) {
   };
 }
 $('more').onclick = () => {ledgerRows += 30;showLedger(currentPlan());};
-$('edit').onclick = () => {
-  $('scenario-json').value = JSON.stringify(scenario ?? example,null,2);
-  showError('scenario-error','');
-  $('scenario-dialog').showModal();
-};
+async function loadPreset(id) {
+  const preset = presets[id];
+  return {scenario:await request(preset.url),title:preset.title};
+}
+const editor = mountEditor({
+  calculate,loadPreset,
+  back:()=>{if(currentPlan()?.metrics) showCash(currentPlan());},
+  openJson:draft=>{
+    $('scenario-json').value = JSON.stringify(draft,null,2);
+    showError('scenario-error','');
+    $('scenario-dialog').showModal();
+  },
+});
+$('edit').onclick = () => editor.open(scenario ?? fallback.scenario,scenarioTitle ?? fallback.title);
 $('close').onclick = () => $('scenario-dialog').close();
-$('example').onclick = () => {$('scenario-json').value = JSON.stringify(example,null,2);};
+$('example').onclick = () => {$('scenario-json').value = JSON.stringify(fallback.scenario,null,2);};
 $('scenario-file').onchange = async event => {
   const file = event.target.files[0];
   if (!file) return;
@@ -242,15 +283,25 @@ $('scenario-form').onsubmit = async event => {
     } catch {
       throw new Error('Исправьте синтаксис JSON.');
     }
-    await calculate(draft);
+    draft = draft?.scenario && Array.isArray(draft.plans) ? draft.scenario : draft;
+    $('calculate').disabled = true;
+    try {
+      await request('/api/validate',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft),
+      });
+    } finally {
+      $('calculate').disabled = false;
+    }
     $('scenario-dialog').close();
+    editor.open(draft,'Сценарий из JSON');
     showError('error','');
   } catch (error) {
     showError('scenario-error',error.message);
   }
 };
+$('print-plan').onclick=()=>window.print();
 $('download').onclick = () => {
-  const file = new Blob([JSON.stringify({scenario,...result},null,2)],{type:'application/json'});
+  const file = new Blob([JSON.stringify({title:scenarioTitle,scenario,...result},null,2)],{type:'application/json'});
   const url = URL.createObjectURL(file);
   const link = create('a');
   link.href = url;
@@ -275,11 +326,22 @@ new ResizeObserver(() => {
   if (plan?.metrics) showCash(plan);
 }).observe($('cash-chart'));
 
+let fallback;
 (async () => {
   try {
-    example = await request('/example.json');
+    fallback = await loadPreset('workshop');
     $('edit').disabled = false;
-    await calculate(example);
+    let saved;
+    try {saved=JSON.parse(localStorage.getItem(savedKey));} catch {}
+    if (saved?.scenario && typeof saved.title==='string') {
+      try {
+        await calculate(saved.scenario,saved.title);
+        return;
+      } catch {
+        try {localStorage.removeItem(savedKey);} catch {}
+      }
+    }
+    await calculate(fallback.scenario,fallback.title);
   } catch (error) {
     showError('error',error.message);
     $('status').textContent = 'Расчёт недоступен';

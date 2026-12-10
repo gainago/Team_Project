@@ -13,7 +13,9 @@ ASSETS = {
     "/": (ROOT / "web_ui/index.html", "text/html; charset=utf-8"),
     "/app.css": (ROOT / "web_ui/app.css", "text/css; charset=utf-8"),
     "/app.js": (ROOT / "web_ui/app.js", "text/javascript; charset=utf-8"),
+    "/editor.js": (ROOT / "web_ui/editor.js", "text/javascript; charset=utf-8"),
     "/example.json": (ROOT / "example.json", "application/json; charset=utf-8"),
+    "/examples/workshop.json": (ROOT / "examples/workshop.json", "application/json; charset=utf-8"),
     "/manrope.ttf": (ROOT.parent / "gateway/static/vendor/manrope-regular.ttf", "font/ttf"),
     "/manrope-bold.ttf": (ROOT.parent / "gateway/static/vendor/manrope-bold.ttf", "font/ttf"),
 }
@@ -52,7 +54,7 @@ class PlannerHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.local_request():
             return self.json_reply(403, {"error": "Откройте планировщик по локальному адресу"})
-        if self.path != "/api/solve":
+        if self.path not in ("/api/solve", "/api/validate"):
             return self.json_reply(404, {"error": "Путь не найден"})
         if self.headers.get_content_type() != "application/json":
             return self.json_reply(415, {"error": "Сценарий должен быть в формате JSON"})
@@ -66,7 +68,9 @@ class PlannerHandler(BaseHTTPRequestHandler):
             )
             if model_size > 50_000:
                 raise ValueError("Для расчёта в браузере сократите горизонт или число заказов и материалов")
-            if not CALCULATION.acquire(blocking=False):
+            if self.path == "/api/validate":
+                return self.json_reply(200, {"valid": True})
+            if not CALCULATION.acquire(timeout=35):
                 return self.json_reply(409, {"error": "Другой расчёт выполняется. Повторите после его завершения."})
             try:
                 plans = [solve(scenario, objective) for objective in OBJECTIVES]
