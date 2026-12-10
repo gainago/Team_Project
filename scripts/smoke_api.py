@@ -48,6 +48,26 @@ req('/route/manual',dict(manual,points=[manual['points'][0]]*2),expected=400)
 req('/route/manual',dict(manual,points=[
  manual['points'][0],{'lat':0,'lon':0,'at':'2026-10-14T00:30:00+03:00'},
 ]),expected=422)
+weighted_points=[
+ dict(point,source='camera',confidence=1,accuracy_m=12) for point in manual['points']
+]
+weighted_points.append({
+ 'lat':0,'lon':0,'at':'2026-10-14T00:05:00+03:00',
+ 'source':'cell','confidence':0.15,'accuracy_m':300,
+})
+weighted=dict(manual,profile='car',points=weighted_points)
+evidence=req('/route/manual',weighted)
+assert evidence['model']=='evidence' and evidence['profile']=='car'
+assert [point['used'] for point in evidence['anchors']]==[True,False,True]
+assert evidence['anchors'][1]['source']=='cell' and evidence['anchors'][1]['reason']
+assert evidence['geojson']['features'][0]['properties']['mode']=='car'
+assert evidence['variants'][0]['geojson']==evidence['geojson']
+assert [variant['score'] for variant in evidence['variants']]==sorted(
+ variant['score'] for variant in evidence['variants']
+)
+required_points=[*weighted_points[:-1],dict(weighted_points[-1],confidence=1)]
+req('/route/manual',dict(weighted,points=required_points),expected=422)
+req('/route/manual',dict(weighted,profile='other'),expected=400)
 assert any(entry['action']=='route.manual' for entry in req('/audit')['entries'])
 assert len(req('/audit')['entries'])>=2
 session=req('/login',{'role':'manager'});csrf=session['csrf'];req('/subjects/examples',expected=403)
@@ -64,4 +84,4 @@ for source,filename in enumerate(('camera.sql','fuel.csv','airport.jsonl','store
    assert all(isinstance(json.loads(line),dict) for line in raw.splitlines())
   else:
    assert raw.splitlines(),filename
-print('PASS: API, roles, audit, date validation, map, observers, count, HMM, manual route and native exports',flush=True)
+print('PASS: API, roles, audit, map, observers, count, HMM, manual and weighted routes, native exports',flush=True)
