@@ -11,6 +11,25 @@ test('flows, maps, role restrictions, route reconstruction and observer search',
   await page.selectOption('#subject-example','100001');await page.fill('#route-reason','Учебная проверка поведения субъекта');
   await page.locator('#route-form button[type=submit]').click();await expect(page.locator('#route-summary')).toContainText('100001',{timeout:120000});
   await page.screenshot({path:'.cache/trassa-route.png',fullPage:true});
+  await page.selectOption('#route-mode','manual');
+  await expect(page.locator('#route-form')).toBeHidden();
+  const rows=page.locator('.manual-point');
+  await rows.first().getByRole('button',{name:'Выбрать на карте'}).click();
+  await page.locator('#route-map').click({position:{x:140,y:160}});
+  await expect(rows.first().locator('[data-lat]')).not.toHaveValue('');
+  const network=await (await page.request.get('/api/v1/map/edges')).json();
+  const coordinates=network.features[0].geometry.coordinates;
+  for(const [index,[lon,lat]] of [coordinates[0],coordinates.at(-1)].entries()){
+    await rows.nth(index).locator('[data-lat]').fill(String(lat));
+    await rows.nth(index).locator('[data-lon]').fill(String(lon));
+    await rows.nth(index).locator('[data-at]').fill(index?'2026-10-14T00:15':'2026-10-13T23:59');
+  }
+  await page.fill('#manual-reason','Учебная проверка движения по заданным точкам');
+  await page.getByRole('button',{name:'Построить путь'}).click();
+  await expect(page.locator('#route-summary')).toContainText('По заданным точкам');
+  await expect(page.locator('#route-timeline .timeline-point')).toHaveCount(2);
+  await expect(page.locator('#location-controls')).toBeHidden();
+  await page.screenshot({path:'.cache/trassa-manual-route.png',fullPage:true});
   await page.locator('[data-view="observers"]').click();await page.fill('#observer-search','CAM-');
   await expect(page.locator('.observer-card').first()).toBeVisible();await page.locator('.observer-card').first().click();await expect(page.locator('#observer-detail')).toBeVisible();
   await page.locator('#generate-top').click();await expect(page.locator('#generator')).toBeVisible();await expect(page.locator('#generator-role-note')).toBeVisible();
