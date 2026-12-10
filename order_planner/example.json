@@ -1,0 +1,32 @@
+{
+  "horizon": 7,
+  "initial_cash": 0,
+  "executors": [
+    {"id": "Бригада А", "unavailable": [[2, 3]]},
+    {"id": "Бригада Б"}
+  ],
+  "materials": [
+    {
+      "id": "Песок",
+      "initial_stock": 0,
+      "batches": [
+        {"size": 4, "cost": 7500, "lead_time": 1},
+        {"size": 8, "cost": 4500, "lead_time": 3}
+      ]
+    }
+  ],
+  "orders": [
+    {"id": "Осмотр", "duration": 1, "deadline": 1, "price": 7000},
+    {
+      "id": "Подготовка площадки",
+      "duration": 1,
+      "deadline": 3,
+      "price": 13000,
+      "prepayment": 2500,
+      "rush_deadline": 3,
+      "rush_bonus": 500,
+      "rating_on_time": 5,
+      "materials": {"Песок": 4}
+    }
+  ]
+}
