@@ -6,21 +6,22 @@
   <meta name="color-scheme" content="light">
   <title>Планирование заказов · Rosl</title>
   <link rel="stylesheet" href="/app.css">
-  <script defer src="/app.js"></script>
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="shell topbar-content">
       <a class="brand" href="/" aria-label="Rosl, главная"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span> Rosl</a>
       <div class="toolbar">
-        <button id="edit" type="button" class="button button-outline" disabled>Сценарий</button>
+        <button id="edit" type="button" class="button button-outline" disabled>Редактор сценария</button>
         <button id="download" type="button" class="button button-accent" disabled>Скачать расчёт <span aria-hidden="true">↓</span></button>
       </div>
     </div>
   </header>
   <main class="shell">
+    <div id="planner-overview">
     <div class="page-heading">
-      <div><h1>Планирование заказов</h1><p>Работы, закупки и деньги на одном горизонте.</p></div>
+      <div><p class="scenario-name" id="scenario-name">Планирование заказов</p><h1>Операционный план</h1><p id="scenario-summary"></p></div>
       <p class="status" id="status" role="status">Загружаем сценарий…</p>
     </div>
     <p id="error" class="message error" role="alert" hidden></p>
@@ -43,7 +44,7 @@
         </section>
         <div class="dashboard">
           <section class="panel">
-            <header><h2>График работ</h2><div class="legend"><span>В срок</span><span class="late">С опозданием</span></div></header>
+            <header><h2>График работ</h2><div class="legend"><span>В срок</span><span class="late">С опозданием</span><span class="absence">Недоступен</span></div></header>
             <div class="panel-content" id="schedule"></div>
           </section>
           <section class="panel cash-panel">
@@ -64,7 +65,33 @@
           <div class="table-wrap" id="ledger"></div>
           <button type="button" id="more" class="button button-light" hidden>Показать ещё</button>
         </details>
+        <div class="report-actions"><button type="button" id="print-plan" class="button button-light">Печать / PDF</button></div>
       </div>
+    </section>
+    </div>
+    <section id="editor-workspace" hidden>
+      <div class="page-heading editor-heading">
+        <div><p class="scenario-name">Модель производства</p><h1>Редактор сценария</h1><p id="editor-summary"></p></div>
+        <button class="button button-light" id="back-overview" type="button">Вернуться к плану</button>
+      </div>
+      <div class="editor-presets" aria-label="Примеры сценариев">
+        <button type="button" class="preset-card" data-preset="workshop"><strong>Производственный цех</strong><small>Раскрой, сборка и срочная партия</small></button>
+        <button type="button" class="preset-card" data-preset="site"><strong>Строительная площадка</strong><small>Две бригады и выбор партии песка</small></button>
+      </div>
+      <form class="editor-panel" id="structured-form">
+        <div class="editor-nav" role="group" aria-label="Раздел сценария">
+          <button type="button" data-editor-tab="budget" aria-pressed="true">Горизонт и бюджет</button>
+          <button type="button" data-editor-tab="executors" aria-pressed="false">Исполнители</button>
+          <button type="button" data-editor-tab="materials" aria-pressed="false">Материалы</button>
+          <button type="button" data-editor-tab="orders" aria-pressed="false">Заказы</button>
+        </div>
+        <div class="editor-content" id="editor-content"></div>
+        <p id="editor-error" class="message error" role="alert" hidden></p>
+        <footer class="editor-footer">
+          <button type="button" class="button button-light" id="open-json">Импорт / JSON</button>
+          <button type="submit" class="button button-accent" id="editor-calculate">Рассчитать планы</button>
+        </footer>
+      </form>
     </section>
   </main>
   <dialog id="scenario-dialog">
@@ -78,7 +105,7 @@
         <label class="button button-light" for="scenario-file">Открыть файл</label>
         <input id="scenario-file" class="visually-hidden" type="file" accept=".json,application/json">
         <button class="button button-light" id="example" type="button">Вернуть пример</button>
-        <button class="button button-accent" id="calculate" type="submit">Рассчитать</button>
+        <button class="button button-accent" id="calculate" type="submit">Загрузить в редактор</button>
       </footer>
     </form>
   </dialog>

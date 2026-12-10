@@ -1,0 +1,42 @@
+{
+  "horizon": 12,
+  "initial_cash": 6200,
+  "executors": [
+    {"id": "Участок раскроя", "unavailable": [[4, 5]]},
+    {"id": "Участок сборки", "unavailable": [[7, 8]]},
+    {"id": "Универсальная бригада", "unavailable": [[0, 1]]}
+  ],
+  "materials": [
+    {"id": "Листовая сталь", "initial_stock": 3, "batches": [
+      {"size": 4, "cost": 7600, "lead_time": 1},
+      {"size": 12, "cost": 12700, "lead_time": 3}
+    ]},
+    {"id": "Крепёж", "initial_stock": 1, "batches": [
+      {"size": 4, "cost": 2500, "lead_time": 1},
+      {"size": 10, "cost": 4400, "lead_time": 2}
+    ]}
+  ],
+  "orders": [
+    {"id": "Диагностика оснастки", "duration": 1, "deadline": 1, "price": 6600,
+      "executors": ["Участок сборки"], "required": true},
+    {"id": "Монтажный комплект", "duration": 2, "deadline": 3, "price": 14200, "prepayment": 4000,
+      "materials": {"Листовая сталь": 3, "Крепёж": 1}, "rating_on_time": 4},
+    {"id": "Партия монтажных рам", "release": 1, "duration": 2, "deadline": 5, "price": 19100,
+      "rush_deadline": 5, "rush_bonus": 2200, "materials": {"Листовая сталь": 4, "Крепёж": 2},
+      "executors": ["Участок раскроя", "Универсальная бригада"], "rating_on_time": 6},
+    {"id": "Кронштейны для линии", "release": 2, "duration": 2, "deadline": 7, "price": 12500,
+      "prepayment": 1800, "materials": {"Листовая сталь": 4, "Крепёж": 1},
+      "executors": ["Участок раскроя", "Универсальная бригада"], "rating_on_time": 3},
+    {"id": "Ремонт редуктора", "release": 2, "duration": 2, "deadline": 5, "price": 8400,
+      "materials": {"Крепёж": 1}, "executors": ["Участок сборки"], "rating_on_time": 2},
+    {"id": "Срочная партия кожухов", "release": 3, "duration": 2, "deadline": 6, "price": 12800,
+      "rush_deadline": 6, "rush_bonus": 3100, "rating_on_time": 7,
+      "materials": {"Листовая сталь": 3}, "executors": ["Участок раскроя", "Универсальная бригада"]},
+    {"id": "Сервис сборочной линии", "release": 5, "duration": 1, "deadline": 7, "price": 6200,
+      "executors": ["Участок сборки", "Универсальная бригада"]},
+    {"id": "Корпуса для стенда", "release": 6, "duration": 3, "deadline": 11, "price": 19800,
+      "prepayment": 3300, "materials": {"Листовая сталь": 4, "Крепёж": 3}, "rating_on_time": 4},
+    {"id": "Финальная приёмка партии", "release": 9, "duration": 1, "deadline": 12, "price": 4700,
+      "executors": ["Участок сборки"], "required": true}
+  ]
+}
