@@ -73,3 +73,38 @@ test('evidence demo ranks routes and shows movement and rejected observations',a
   await conflict;
   await expect(page.getByText('Нет согласованного маршрута',{exact:false})).toBeVisible();
 });
+test('flow calculation uses the new session when started during a role change',async({page})=>{
+  await page.goto('/');
+  await expect(page.locator('#result-people')).not.toHaveText('— человек',{timeout:120000});
+  await expect(page.locator('#calculate-flow')).toBeEnabled();
+
+  let releaseLogin, markLogin;
+  const loginGate=new Promise(resolve=>{releaseLogin=resolve;});
+  const loginStarted=new Promise(resolve=>{markLogin=resolve;});
+  await page.route('**/api/v1/login',async route=>{
+    markLogin();
+    await loginGate;
+    await route.continue();
+  });
+  const flowRequests=[];
+  page.on('request',request=>{
+    if(request.url().endsWith('/api/v1/flow/count'))flowRequests.push(request);
+  });
+  const loggedIn=page.waitForResponse(response=>response.url().endsWith('/api/v1/login'));
+  const calculated=page.waitForResponse(response=>response.url().endsWith('/api/v1/flow/count'));
+
+  try{
+    await page.selectOption('#role','operator');
+    await loginStarted;
+    await page.locator('#calculate-flow').click();
+    await expect(page.locator('#calculate-flow')).toHaveAttribute('aria-busy','true');
+    expect(flowRequests).toHaveLength(0);
+  }finally{
+    releaseLogin();
+  }
+  const session=await (await loggedIn).json();
+  const result=await calculated;
+  expect(result.status()).toBe(200);
+  expect(result.request().headers()['x-csrf-token']).toBe(session.csrf);
+  await expect(page.locator('#role')).toHaveValue('operator');
+});
