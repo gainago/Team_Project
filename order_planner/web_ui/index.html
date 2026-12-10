@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Планирование заказов · Rosl</title>
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-content">
+      <a class="brand" href="/" aria-label="Rosl, главная"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span> Rosl</a>
+      <div class="toolbar">
+        <button id="edit" type="button" class="button button-outline" disabled>Сценарий</button>
+        <button id="download" type="button" class="button button-accent" disabled>Скачать расчёт <span aria-hidden="true">↓</span></button>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="page-heading">
+      <div><h1>Планирование заказов</h1><p>Работы, закупки и деньги на одном горизонте.</p></div>
+      <p class="status" id="status" role="status">Загружаем сценарий…</p>
+    </div>
+    <p id="error" class="message error" role="alert" hidden></p>
+    <section id="workspace" hidden>
+      <div class="strategy" aria-label="Цель оптимизации">
+        <div class="strategy-label">Цель оптимизации</div>
+        <div class="segments" role="group" aria-label="Цель оптимизации">
+          <button type="button" data-objective="profit" aria-pressed="true">Прибыль</button>
+          <button type="button" data-objective="revenue" aria-pressed="false">Выручка</button>
+          <button type="button" data-objective="rating" aria-pressed="false">Рейтинг</button>
+        </div>
+      </div>
+      <p id="plan-message" class="message" hidden></p>
+      <div id="plan-content" hidden>
+        <section class="metrics" aria-label="Итоги плана">
+          <article class="metric" data-metric="profit"><h2>Прибыль</h2><strong id="profit"></strong><small>За вычетом закупок и процентов</small></article>
+          <article class="metric" data-metric="revenue"><h2>Выручка</h2><strong id="revenue"></strong><small>Поступления от клиентов</small></article>
+          <article class="metric" data-metric="rating"><h2>Рейтинг</h2><strong id="rating"></strong><small>Баллы за выполненные заказы</small></article>
+          <article class="metric"><h2>Заказы</h2><strong id="completed"></strong><small id="deferred"></small></article>
+        </section>
+        <div class="dashboard">
+          <section class="panel">
+            <header><h2>График работ</h2><div class="legend"><span>В срок</span><span class="late">С опозданием</span></div></header>
+            <div class="panel-content" id="schedule"></div>
+          </section>
+          <section class="panel cash-panel">
+            <header><h2>Остаток денег</h2><span class="small" id="cash-caption"></span></header>
+            <div class="cash-chart"><canvas id="cash-chart" role="img" aria-label="График изменения баланса"></canvas></div>
+          </section>
+          <section class="panel">
+            <header><h2>Закупки</h2></header>
+            <div class="table-wrap" id="purchases"></div>
+          </section>
+          <section class="panel">
+            <header><h2>Сравнение целей</h2></header>
+            <div class="table-wrap" id="comparison"></div>
+          </section>
+        </div>
+        <details class="panel ledger">
+          <summary>Движение денег и материалов</summary>
+          <div class="table-wrap" id="ledger"></div>
+          <button type="button" id="more" class="button button-light" hidden>Показать ещё</button>
+        </details>
+      </div>
+    </section>
+  </main>
+  <dialog id="scenario-dialog">
+    <form id="scenario-form">
+      <header><h2>Сценарий расчёта</h2><button class="close" id="close" type="button" aria-label="Закрыть">×</button></header>
+      <p>Измените заказы, исполнителей, партии и начальный баланс в JSON.</p>
+      <label for="scenario-json">Сценарий JSON</label>
+      <textarea id="scenario-json" name="scenario" required spellcheck="false"></textarea>
+      <p class="message error" id="scenario-error" role="alert" hidden></p>
+      <footer>
+        <label class="button button-light" for="scenario-file">Открыть файл</label>
+        <input id="scenario-file" class="visually-hidden" type="file" accept=".json,application/json">
+        <button class="button button-light" id="example" type="button">Вернуть пример</button>
+        <button class="button button-accent" id="calculate" type="submit">Рассчитать</button>
+      </footer>
+    </form>
+  </dialog>
+</body>
+</html>
