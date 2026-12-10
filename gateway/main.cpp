@@ -2,6 +2,7 @@
 #include "flow.hpp"
 #include "gis/graph.hpp"
 #include "integration/export.hpp"
+#include "postgres_store.hpp"
 #include "route.hpp"
 #include "sim/simulator.hpp"
 #include <atomic>
@@ -20,14 +21,18 @@ struct Session {
 struct Server {
     RoadGraph graph;
     std::unique_ptr<MappingEngine> mapping;
+    std::unique_ptr<PostgresStore> postgres;
     std::string root, runtime, key;
     std::atomic<std::shared_ptr<const Dataset>> dataset;
     std::mutex job_mutex, session_mutex, audit_mutex, quality_mutex;
-    std::jthread worker;
     Json job = {{"running", false}, {"progress", 0}, {"stage", "Подготовка"}, {"error", nullptr}};
     std::unordered_map<std::string, Session> sessions;
     Json audit = Json::array(), quality_cache;
     bool demo = true;
+    std::jthread worker;
+    const char *storage_mode() const {
+        return postgres ? "postgresql" : "local";
+    }
     int64_t now() const {
         return std::chrono::duration_cast<std::chrono::milliseconds>(
                    std::chrono::system_clock::now().time_since_epoch())
@@ -108,7 +113,10 @@ struct Server {
                     stop);
                 if (stop.stop_requested())
                     throw std::runtime_error("Генерация отменена");
-                save_dataset(*result, runtime);
+                if (postgres)
+                    result->storage_run_id = postgres->save(*result);
+                else
+                    save_dataset(*result, runtime);
                 dataset.store(result);
                 std::lock_guard guard(job_mutex);
                 job = {{"running", false},
@@ -148,7 +156,8 @@ struct Server {
                 {"rejected", d.rejected.size()},
                 {"generation_s", d.duration_s},
                 {"fingerprint", d.fingerprint},
-                {"storage_mode", "local"},
+                {"storage_mode", storage_mode()},
+                {"storage_run_id", postgres ? Json(d.storage_run_id) : Json(nullptr)},
                 {"demo", demo}};
     }
     Response handle(const Request &req) {
@@ -159,7 +168,7 @@ struct Server {
             body = Json::parse(req->body());
         if (path == "/api/v1/health")
             return json(
-                {{"status", "ok"}, {"ready", bool(dataset.load())}, {"storage_mode", "local"}});
+                {{"status", "ok"}, {"ready", bool(dataset.load())}, {"storage_mode", storage_mode()}});
         if (path == "/api/v1/session") {
             if (auto s = session(req))
                 return json(
@@ -378,7 +387,8 @@ struct Server {
             auto source = std::stoi(req->getParameter("source"));
             if (source < 1 || source > 6)
                 return fail("Источник: 1–6", 400);
-            auto file = export_native(d, source);
+            auto file = postgres ? postgres->native_export(d.storage_run_id, source)
+                                 : export_native(d, source);
             auto r = drogon::HttpResponse::newHttpResponse();
             r->setContentTypeString(file.mime);
             r->setBody(file.body);
@@ -422,8 +432,13 @@ int main(int argc, char **argv) {
                 } catch (...) {
                 }
         }
-        trassa::SimConfig config;
-        {
+        std::optional<trassa::SimConfig> config;
+        if (const auto dsn = std::getenv("TRASSA_POSTGRES_DSN"); dsn && *dsn) {
+            server.postgres = std::make_unique<trassa::PostgresStore>(dsn);
+            server.postgres->migrate(server.root + "/db/migrations/postgres/002_native_storage.sql");
+            config = server.postgres->latest_config();
+        }
+        if (!config) {
             std::ifstream f(server.runtime + "/config.json");
             if (f) {
                 trassa::Json j;
@@ -431,7 +446,7 @@ int main(int argc, char **argv) {
                 config = trassa::parse_config(j);
             }
         }
-        server.start_job(config);
+        server.start_job(config.value_or(trassa::SimConfig{}));
         drogon::app().registerHandlerViaRegex(
             "/api/v1/.*",
             [&server](const drogon::HttpRequestPtr &req,
@@ -481,7 +496,8 @@ int main(int argc, char **argv) {
             .setLogLevel(trantor::Logger::kWarn)
             .setThreadNum(4)
             .addListener("0.0.0.0", port);
-        std::cout << "АС ТРАССА: http://localhost:" << port << " · C++20 / Drogon · local storage\n"
+        std::cout << "АС ТРАССА: http://localhost:" << port << " · C++20 / Drogon · "
+                  << server.storage_mode() << '\n'
                   << std::flush;
         drogon::app().run();
         return 0;
