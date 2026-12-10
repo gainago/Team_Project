@@ -20,6 +20,7 @@ add_library(trassa_core
     core/integration/export.cpp
     core/sim/simulator.cpp
     team-a/route-service/route.cpp
+    team-a/route-service/manual.cpp
     team-b/flow-service/flow.cpp)
 target_include_directories(trassa_core PUBLIC core team-a/route-service team-b/flow-service)
 target_link_libraries(trassa_core PUBLIC OpenSSL::Crypto h3::h3 Threads::Threads)

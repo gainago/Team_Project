@@ -78,6 +78,33 @@ TEST_F(NetworkTest, SpatialIndexFindsKnownRoad) {
     EXPECT_EQ(h3_cell(p, 9), h3_cell(p, 9));
     EXPECT_NE(h3_cell(p, 9), h3_cell(p, 7));
 }
+TEST_F(NetworkTest, ManualRouteSortsPointsAndClipsRoadGeometry) {
+    auto route = reconstruct_manual(graph, Json::array({
+        {{"lat", 55.60}, {"lon", 37.6919}, {"at", "2026-10-14T00:01:00+03:00"}},
+        {{"lat", 55.60}, {"lon", 37.6907}, {"at", "2026-10-13T23:59:00+03:00"}},
+    }));
+    ASSERT_FALSE(route.contains("error")) << route.dump();
+    ASSERT_EQ(route["anchors"].size(), 2);
+    EXPECT_EQ(route["anchors"][0]["ts_ms"], parse_time("2026-10-13T23:59:00+03:00"));
+    EXPECT_EQ(route["anchors"][1]["ts_ms"], parse_time("2026-10-14T00:01:00+03:00"));
+    const auto &features = route["geojson"]["features"];
+    ASSERT_EQ(features.size(), 1);
+    const auto &coords = features[0]["geometry"]["coordinates"];
+    EXPECT_NEAR(coords.front()[0].get<double>(), 37.6907, 1e-8);
+    EXPECT_NEAR(coords.back()[0].get<double>(), 37.6919, 1e-8);
+    EXPECT_NEAR(route["distance_m"].get<double>(), meters({55.60, 37.6907}, {55.60, 37.6919}), 0.1);
+}
+TEST_F(NetworkTest, ManualRouteRejectsImpossibleMovementAndDuplicateTimes) {
+    auto points = Json::array({
+        {{"lat", 55.60}, {"lon", 37.6907}, {"at", "2026-10-13T08:00:00+03:00"}},
+        {{"lat", 55.60}, {"lon", 37.6919}, {"at", "2026-10-13T08:00:01+03:00"}},
+    });
+    EXPECT_TRUE(reconstruct_manual(graph, points).contains("error"));
+    points[1]["at"] = points[0]["at"];
+    EXPECT_THROW(reconstruct_manual(graph, points), std::invalid_argument);
+    points[1] = {{"lat", 0}, {"lon", 0}, {"at", "2026-10-13T08:01:00+03:00"}};
+    EXPECT_TRUE(reconstruct_manual(graph, points).contains("error"));
+}
 TEST_F(NetworkTest, NativeFormatsNormalizeSameTime) {
     MappingEngine m(std::string(TRASSA_SOURCE_DIR) + "/config/mappings.json", "test");
     Agent a;

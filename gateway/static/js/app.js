@@ -23,7 +23,7 @@ function currentQuery(){if(!$('flow-date').value)throw new Error('Выберит
 function createMap(id){if(state.maps[id])return state.maps[id];if(!window.L){banner('Библиотека карты не загрузилась. Проверьте локальные ресурсы.',true);return null;}const map=L.map(id,{zoomControl:false,preferCanvas:true,attributionControl:true}).setView([55.573,37.755],11);L.control.zoom({position:'bottomright'}).addTo(map);state.maps[id]=map;
   const tile=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);state.layers[`${id}:tile`]=tile;
   let errors=0;tile.on('tileerror',()=>{if(++errors===12){const hint=id==='flow-map'?$('map-tip'):null;if(hint)hint.innerHTML=`${icon('info')} Подложка недоступна. Дорожный граф работает офлайн.`;map.getContainer().style.background='#e8eee8';}});
-  map.getPane('tilePane').style.filter='saturate(.45)';new ResizeObserver(()=>map.invalidateSize({pan:false})).observe(map.getContainer());if(state.network)renderNetwork(id);if(id==='flow-map')map.on('click',onMapClick);return map;
+  map.getPane('tilePane').style.filter='saturate(.45)';new ResizeObserver(()=>map.invalidateSize({pan:false})).observe(map.getContainer());if(state.network)renderNetwork(id);if(id==='flow-map')map.on('click',onMapClick);if(id==='route-map')map.on('click',pickManualPosition);return map;
 }
 function renderNetwork(id){const map=state.maps[id];if(!map||!state.network)return;state.layers[`${id}:roads`]?.remove();state.layers[`${id}:roads`]=L.geoJSON(state.network,{style:f=>({color:state.basemap==='dark'?'#647b82':'#b4bfb0',weight:['motorway','trunk'].includes(f.properties.road_class)?3:1.5,opacity:.65}),onEachFeature:(f,layer)=>{if(id==='flow-map')layer.on('click',e=>{if(state.drawing)return;L.DomEvent.stopPropagation(e);selectRoad(f);});}}).addTo(map);}
 function clearLayer(key){state.layers[key]?.remove();delete state.layers[key];}
@@ -53,12 +53,156 @@ function navigate(view){if(!headings[view])view='flow';state.view=view;document.
 function accessCard(container,role,title,copy){container.innerHTML=`${icon('lock')}<h2>${title}</h2><p>${copy}</p><button class="btn btn-primary" data-access-role="${role}">Войти как ${role==='operator'?'оператор':'руководитель'}</button>`;container.querySelector('button').onclick=()=>changeRole(role);}
 function applyAccess(){const role=state.session?.role;$('route-access').hidden=role==='operator';$('route-content').hidden=role!=='operator';$('quality-access').hidden=role==='manager';$('quality-content').hidden=role!=='manager';accessCard($('route-access'),'operator','Индивидуальные маршруты доступны оператору','Каждый запрос требует основания и записывается в журнал аудита. Все субъекты в этой модели синтетические.');accessCard($('quality-access'),'manager','Оценка качества доступна руководителю','Сравните восстановленные маршруты и оценки потока с изолированным эталоном симулятора.');$('generator-role-note').hidden=role==='manager';$('run-generator').disabled=role!=='manager'||state.jobWasRunning;$('role').value=role||'analyst';$('avatar').textContent=role==='operator'?'О':role==='manager'?'Р':'А';if(!state.session?.demo){document.querySelectorAll('[data-access-role]').forEach(el=>el.textContent='Войти с паролем');$('become-manager').textContent='Войти с паролем руководителя';}}
 let pendingRole;
-async function changeRole(role,password){if(state.session&&!state.session.demo&&password===undefined){pendingRole=role;$('password-dialog').showModal();$('role-password').focus();return;}try{state.session=await api('/login',{role,password:password||''});applyAccess();if(role!=='operator'){state.route=null;clearRoute();$('subject-id').value='';$('subject-example').innerHTML='<option value="">Синтетические субъекты</option>';}if(role!=='manager'){state.quality=null;$('quality-table').innerHTML='';$('audit-table').innerHTML='';}navigate(state.view);toast(`Роль: ${$('role').selectedOptions[0].textContent}`);}catch(e){toast(e.message,true);if(state.session)$('role').value=state.session.role;}}
+async function changeRole(role,password){if(state.session&&!state.session.demo&&password===undefined){pendingRole=role;$('password-dialog').showModal();$('role-password').focus();return;}try{state.session=await api('/login',{role,password:password||''});applyAccess();if(role!=='operator'){state.route=null;clearRoute();stopManualPicking();$('manual-route-form').reset();$('subject-id').value='';$('subject-example').innerHTML='<option value="">Синтетические субъекты</option>';}if(role!=='manager'){state.quality=null;$('quality-table').innerHTML='';$('audit-table').innerHTML='';}navigate(state.view);toast(`Роль: ${$('role').selectedOptions[0].textContent}`);}catch(e){toast(e.message,true);if(state.session)$('role').value=state.session.role;}}
 async function loadExamples(){const data=await api('/subjects/examples');const selected=$('subject-example').value;$('subject-example').innerHTML='<option value="">Выберите субъекта</option>'+data.subjects.map(s=>`<option value="${s.entity_id}">${s.entity_id} · ${esc(kindNames[s.kind])} · ${fmt(s.observations)} набл.</option>`).join('');$('subject-example').value=selected;}
-function clearRoute(){for(const name of ['route','anchors','zones'])clearLayer(`route-map:${name}`);$('route-timeline').className='timeline-empty';$('route-timeline').textContent='Постройте маршрут, чтобы изучить наблюдения.';$('location-controls').hidden=true;}
-async function buildRoute(e){e.preventDefault();if(!state.ready)return toast('Дождитесь модели.');await busy($('route-form').querySelector('button[type=submit]'),async()=>{const reason=$('route-reason').value.trim();if(reason.length<5)throw new Error('Укажите основание запроса.');const params=new URLSearchParams({type:$('subject-type').value,id:$('subject-id').value.trim(),reason});const resolved=await api(`/subject/resolve?${params}`);const range=timeRange($('route-date').value,'00:00','00:00');const query=new URLSearchParams({...range,reason});const route=await api(`/subject/${resolved.entity_id}/track?${query}`);state.route={...route,reason,date:$('route-date').value};renderRoute();});}
-function renderRoute(){clearRoute();const route=state.route;if(!route)return;const map=createMap('route-map');map.invalidateSize();const features=route.geojson.features;if(!features.length){toast('За выбранные сутки нет наблюдений. Выберите другой пример.');$('route-summary').textContent='Нет данных за выбранный период';return;}state.layers['route-map:route']=L.geoJSON(route.geojson,{style:f=>({color:f.properties.confidence>.6?'#527fc3':'#8fa3c3',weight:4,opacity:.85,dashArray:f.properties.inferred?'6,5':undefined})}).addTo(map);const anchors=L.layerGroup();route.anchors.forEach((o,i)=>L.circleMarker([o.lat,o.lon],{radius:i===0||i===route.anchors.length-1?6:4,weight:2,color:'#fff',fillColor:i===0?'#8fac5d':'#6289c1',fillOpacity:1}).bindPopup(`<strong>${moscowTime(o.ts)}</strong>${sourceNames[o.source_id-1]}<br>Погрешность: ${fmt(o.accuracy_m)} м`).addTo(anchors));anchors.addTo(map);state.layers['route-map:anchors']=anchors;fitMap('route-map');$('route-confidence').textContent=`Достоверность ${pct(route.confidence)}`;$('route-summary').textContent=`Субъект ${route.entity_id} · ${(route.distance_m/1000).toFixed(1)} км · ${route.observations} наблюдений · ${route.rejected} отклонено`;$('anchor-count').textContent=`${route.anchors.length} точек`;$('timeline-subtitle').textContent=`${route.date} · МСК · опорные точки ${route.anchors.length>80?'(показаны первые 80)':''}`;$('route-timeline').className='timeline-points';$('route-timeline').innerHTML=route.anchors.slice(0,80).map((o,i)=>`<div class="timeline-point"><strong>${moscowTime(o.ts)}</strong><span>${sourceNames[o.source_id-1]}</span><span>± ${fmt(o.accuracy_m)} м</span><button data-anchor="${i}">Показать на карте</button></div>`).join('');$('location-controls').hidden=false;}
-async function locateSubject(){if(!state.route)return toast('Сначала постройте маршрут.');await busy($('locate-button'),async()=>{const query=new URLSearchParams({at:`${state.route.date}T${$('locate-time').value}:00+03:00`,reason:state.route.reason});const result=await api(`/subject/${state.route.entity_id}/locate?${query}`);clearLayer('route-map:zones');if(!result.zones.length)return toast(result.message||'Нет данных для оценки положения');const group=L.layerGroup();result.zones.forEach((z,i)=>L.circle([z.lat,z.lon],{radius:z.radius_m,color:'#9cb76d',weight:2,fillColor:'#b6d385',fillOpacity:.20}).bindPopup(`<strong>Зона ${i+1}</strong>Вероятность: ${pct(z.probability)}<br>H3: ${z.h3}`).addTo(group));group.addTo(state.maps['route-map']);state.layers['route-map:zones']=group;const z=result.zones[0];state.maps['route-map'].setView([z.lat,z.lon],12);$('locate-note').textContent=result.stale?'Последнее наблюдение старше 2 часов':`Последнее наблюдение: ${moscowTime(result.last_observation)} · масса топ-3 ${pct(result.zones.reduce((s,z)=>s+z.probability,0))}`;});}
+function clearRoute(){
+  for(const name of ['route','anchors','zones'])clearLayer(`route-map:${name}`);
+  $('route-timeline').className='timeline-empty';
+  $('route-timeline').textContent='Постройте маршрут, чтобы изучить наблюдения.';
+  $('route-summary').textContent=$('route-mode').value==='manual'?'Задайте позиции и время':'Выберите синтетического субъекта и период';
+  $('route-confidence').textContent=$('route-mode').value==='manual'?'По опорным точкам':'HMM · Витерби';
+  $('anchor-count').textContent='0 точек';
+  $('timeline-subtitle').textContent='Опорные точки, источники и точность положения';
+  $('location-controls').hidden=true;
+}
+let manualPickingRow;
+function stopManualPicking(){
+  manualPickingRow?.querySelector('[data-pick]').setAttribute('aria-pressed','false');
+  manualPickingRow=null;
+  $('route-map').classList.remove('picking-position');
+  $('manual-map-hint').hidden=true;
+}
+function pickManualPosition(event){
+  if(!manualPickingRow)return;
+  const {lat,lng}=event.latlng.wrap();
+  manualPickingRow.querySelector('[data-lat]').value=lat.toFixed(6);
+  manualPickingRow.querySelector('[data-lon]').value=lng.toFixed(6);
+  const time=manualPickingRow.querySelector('[data-at]');
+  stopManualPicking();
+  time.focus({preventScroll:true});
+}
+function labelManualPoints(){
+  const rows=[...$('manual-points').children];
+  rows.forEach((row,index)=>{
+    row.querySelector('legend').textContent=`Точка ${index+1}`;
+    const remove=row.querySelector('[data-remove]');
+    remove.hidden=rows.length<=2;
+    remove.setAttribute('aria-label',`Удалить точку ${index+1}`);
+  });
+  $('add-manual-point').disabled=rows.length>=30;
+}
+function addManualPoint(){
+  const row=$('manual-point-template').content.firstElementChild.cloneNode(true);
+  row.querySelector('[data-remove]').onclick=()=>{
+    if(manualPickingRow===row)stopManualPicking();
+    row.remove();
+    labelManualPoints();
+  };
+  row.querySelector('[data-pick]').onclick=()=>{
+    const active=manualPickingRow===row;
+    stopManualPicking();
+    if(active)return;
+    manualPickingRow=row;
+    row.querySelector('[data-pick]').setAttribute('aria-pressed','true');
+    $('manual-map-hint').textContent='Нажмите на карту маршрута, чтобы задать координаты.';
+    $('manual-map-hint').hidden=false;
+    $('route-map').classList.add('picking-position');
+    $('route-map').scrollIntoView({block:'nearest'});
+  };
+  $('manual-points').append(row);
+  labelManualPoints();
+  return row;
+}
+function changeRouteMode(){
+  const manual=$('route-mode').value==='manual';
+  $('route-form').hidden=manual;
+  $('manual-route-form').hidden=!manual;
+  stopManualPicking();
+  state.route=null;
+  clearRoute();
+}
+async function buildRoute(e){
+  e.preventDefault();
+  if(!state.ready)return toast('Дождитесь модели.');
+  const session=state.session;
+  await busy($('route-form').querySelector('button[type=submit]'),async()=>{
+    const reason=$('route-reason').value.trim();
+    if(reason.length<5)throw new Error('Укажите основание запроса.');
+    const params=new URLSearchParams({type:$('subject-type').value,id:$('subject-id').value.trim(),reason});
+    const resolved=await api(`/subject/resolve?${params}`);
+    const date=$('route-date').value;
+    const query=new URLSearchParams({...timeRange(date,'00:00','00:00'),reason});
+    const route=await api(`/subject/${resolved.entity_id}/track?${query}`);
+    if(state.session!==session||$('route-mode').value!=='subject')return;
+    state.route={...route,reason,date};
+    renderRoute();
+  });
+}
+async function buildManualRoute(e){
+  e.preventDefault();
+  stopManualPicking();
+  const session=state.session;
+  await busy($('manual-route-form').querySelector('button[type=submit]'),async()=>{
+    const reason=$('manual-reason').value.trim();
+    if(reason.length<5)throw new Error('Укажите основание запроса.');
+    const points=[...$('manual-points').children].map(row=>{
+      const at=row.querySelector('[data-at]').value;
+      return {lat:row.querySelector('[data-lat]').valueAsNumber,lon:row.querySelector('[data-lon]').valueAsNumber,
+        at:`${at.length===16?at+':00':at}+03:00`};
+    });
+    state.route=null;
+    clearRoute();
+    const route=await api('/route/manual',{reason,points});
+    if(state.session!==session||$('route-mode').value!=='manual')return;
+    state.route=route;
+    renderRoute();
+  });
+}
+const manualDateTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'medium'});
+function renderRoute(){
+  clearRoute();
+  const route=state.route;
+  if(!route)return;
+  const manual=route.mode==='manual';
+  const map=createMap('route-map');
+  map.invalidateSize();
+  if(!route.geojson.features.length){
+    toast('За выбранные сутки нет наблюдений. Выберите другой пример.');
+    $('route-summary').textContent='Нет данных за выбранный период';
+    return;
+  }
+  state.layers['route-map:route']=L.geoJSON(route.geojson,{style:f=>({
+    color:manual||f.properties.confidence>.6?'#527fc3':'#8fa3c3',weight:4,opacity:.85,
+    dashArray:f.properties.inferred?'6,5':undefined,
+  })}).addTo(map);
+  const anchors=L.layerGroup();
+  const label=o=>manual?manualDateTime.format(o.ts_ms):moscowTime(o.ts);
+  const source=o=>manual?'Заданная позиция':sourceNames[o.source_id-1];
+  const accuracy=o=>manual?`До дороги: ${fmt(o.snap_distance_m)} м`:`± ${fmt(o.accuracy_m)} м`;
+  route.anchors.forEach((o,i)=>L.circleMarker([o.lat,o.lon],{
+    radius:i===0||i===route.anchors.length-1?6:4,weight:2,color:'#fff',
+    fillColor:i===0?'#8fac5d':'#6289c1',fillOpacity:1,
+  }).bindPopup(`<strong>${label(o)}</strong>${source(o)}<br>${accuracy(o)}`).addTo(anchors));
+  anchors.addTo(map);
+  state.layers['route-map:anchors']=anchors;
+  fitMap('route-map');
+  const length=`${(route.distance_m/1000).toFixed(1)} км`;
+  if(manual){
+    $('route-confidence').textContent='Предполагаемый путь';
+    $('route-summary').textContent=`По заданным точкам · ${length} · ${fmt(Math.ceil(route.duration_s/60))} мин по графу`;
+    $('timeline-subtitle').textContent='Заданные позиции · МСК';
+  }else{
+    $('route-confidence').textContent=`Достоверность ${pct(route.confidence)}`;
+    $('route-summary').textContent=`Субъект ${route.entity_id} · ${length} · ${route.observations} наблюдений · ${route.rejected} отклонено`;
+    $('timeline-subtitle').textContent=`${route.date} · МСК · опорные точки ${route.anchors.length>80?'(показаны первые 80)':''}`;
+  }
+  $('anchor-count').textContent=`${route.anchors.length} точек`;
+  $('route-timeline').className='timeline-points';
+  $('route-timeline').innerHTML=route.anchors.slice(0,80).map((o,i)=>
+    `<div class="timeline-point"><strong>${label(o)}</strong><span>${source(o)}</span><span>${accuracy(o)}</span><button data-anchor="${i}">Показать на карте</button></div>`).join('');
+  $('location-controls').hidden=manual;
+}
+async function locateSubject(){if(!state.route||state.route.mode==='manual')return toast('Выберите маршрут субъекта.');await busy($('locate-button'),async()=>{const query=new URLSearchParams({at:`${state.route.date}T${$('locate-time').value}:00+03:00`,reason:state.route.reason});const result=await api(`/subject/${state.route.entity_id}/locate?${query}`);clearLayer('route-map:zones');if(!result.zones.length)return toast(result.message||'Нет данных для оценки положения');const group=L.layerGroup();result.zones.forEach((z,i)=>L.circle([z.lat,z.lon],{radius:z.radius_m,color:'#9cb76d',weight:2,fillColor:'#b6d385',fillOpacity:.20}).bindPopup(`<strong>Зона ${i+1}</strong>Вероятность: ${pct(z.probability)}<br>H3: ${z.h3}`).addTo(group));group.addTo(state.maps['route-map']);state.layers['route-map:zones']=group;const z=result.zones[0];state.maps['route-map'].setView([z.lat,z.lon],12);$('locate-note').textContent=result.stale?'Последнее наблюдение старше 2 часов':`Последнее наблюдение: ${moscowTime(result.last_observation)} · масса топ-3 ${pct(result.zones.reduce((s,z)=>s+z.probability,0))}`;});}
 async function evaluateQuality(){if(!state.ready)return toast('Дождитесь модели.');await busy($('evaluate-button'),async()=>{const result=await api('/quality/report');state.quality=result;renderQuality();await refreshAudit();});}
 function renderQuality(){const r=state.quality;if(!r)return;const m=r.metrics;const metrics=[['Восстановлено рёбер',pct(m.route_edge_recall),'Цель ≥ 80% · по длине',m.route_edge_recall>=.8],['Ошибка положения',`${fmt(m.position_median_m)} м`,'Медиана · контрольная точка 09:00',null],['Ошибка оценки потока',pct(m.flow_mape),'MAPE · цель ≤ 15%',m.flow_mape<=.15],['Покрытие интервала',pct(m.ci90_coverage),'Цель ≥ 85% попаданий',m.ci90_coverage>=.85]];$('quality-metrics').innerHTML=metrics.map(([label,value,detail,pass])=>`<article class="metric"><div class="metric-label">${label}</div><div class="metric-number">${value}</div><div class="metric-meta"><span class="tag ${pass==null?'':pass?'pass-tag':'fail-tag'}">${detail}</span></div></article>`).join('');$('evaluation-split').textContent=r.split;$('quality-table').innerHTML=r.samples.map(s=>`<tr><td>${areaNames[s.area]}</td><td>${String(s.hour).padStart(2,'0')}:00</td><td>${fmt(s.truth)}</td><td>${fmt(s.estimate)}</td><td>${s.ci90.map(fmt).join(' – ')}</td><td>${pct(s.error)}</td><td><span class="tag ${s.covered?'pass-tag':'fail-tag'}">${s.covered?'Да':'Нет'}</span></td></tr>`).join('');$('quality-empty').hidden=!!r.samples.length;qualityChart?.destroy();if(window.Chart)qualityChart=new Chart($('quality-chart'),{type:'bar',data:{labels:r.samples.map(s=>`${areaNames[s.area]} · ${s.hour}:00`),datasets:[{label:'Эталон',data:r.samples.map(s=>s.truth),backgroundColor:'#7898c6',borderRadius:4},{label:'Оценка',data:r.samples.map(s=>s.estimate),backgroundColor:'#c4dea0',borderRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'top',align:'end',labels:{usePointStyle:true,pointStyle:'circle',boxWidth:7,font:{size:11}}}},scales:{x:{grid:{display:false},border:{display:false},ticks:{maxRotation:35,font:{size:9}}},y:{beginAtZero:true,border:{display:false},grid:{color:'#eff3f6'}}}}});}
 async function refreshAudit(){try{const r=await api('/audit');$('audit-table').innerHTML=r.entries.slice(-30).reverse().map(x=>`<tr><td>${moscowTime(x.ts)}</td><td>${esc(x.user)}</td><td>${esc(x.action)}</td><td>${x.entity_id||'—'}</td><td>${esc(x.reason)}</td></tr>`).join('')||'<tr><td colspan="5">В журнале пока нет записей</td></tr>';}catch(e){toast(e.message,true);}}
@@ -67,8 +211,8 @@ function closeGenerator(){$('generator').hidden=true;$('drawer-overlay').hidden=
 function updateRanges(){$('cameras-output').textContent=$('gen-cameras').value;$('car-output').textContent=`${$('gen-car').value}%`;const n=Number($('gen-noise').value)/10;$('noise-output').textContent=n===0?'Без шума':`${n<.7?'Низкие':n>1.5?'Повышенные':'Обычные'} · ×${n.toFixed(1)}`;}
 async function runGenerator(e){e.preventDefault();if(state.session?.role!=='manager')return toast('Переключитесь на роль руководителя.',true);const config={agents:Number($('gen-agents').value),days:Number($('gen-days').value),date:$('gen-date').value,seed:Number($('gen-seed').value),cameras:Number($('gen-cameras').value),car_share:Number($('gen-car').value)/100,noise:Number($('gen-noise').value)/10,detection:.90,scenario:state.scenario};try{await api('/simulation/start',config);state.jobWasRunning=true;showJob({running:true,progress:0,stage:'Запуск модели'});banner('Новая модель создаётся в фоне. Текущие данные доступны до завершения.');toast('Генерация запущена. Панель можно закрыть.');}catch(e){toast(e.message,true);}}
 function showJob(job){$('generator-progress').hidden=!job.running&&job.progress!==1;$('generator-stage').textContent=job.stage;$('generator-percent').textContent=`${Math.round(job.progress*100)}%`;$('generator-progress-bar').style.width=`${job.progress*100}%`;$('run-generator').disabled=job.running||state.session?.role!=='manager';$('cancel-generation').hidden=!job.running;}
-async function poll(){try{const job=await api('/simulation/status');showJob(job);if(job.running){state.jobWasRunning=true;banner(`${state.ready?'Новая модель':'Первая модель'} · ${job.stage} · ${Math.round(job.progress*100)}%`);}else if(state.jobWasRunning||!state.ready){const hadModel=state.ready;state.jobWasRunning=false;if(job.error){banner(job.error,true);if(hadModel)toast(job.error,true);}else{banner('');state.flow=null;state.route=null;state.quality=null;clearRoute();await loadData();toast('Модель готова. Можно исследовать потоки и маршруты.');}}}catch(e){banner(`Нет связи с сервером: ${e.message}`,true);}finally{pollTimer=setTimeout(poll,1800);}}
-function exportReport(){if(state.view==='route'){if(!state.route)return toast('Сначала постройте маршрут.');return download(`route-${state.route.entity_id}.geojson`,JSON.stringify(state.route.geojson,null,2),'application/geo+json');}if(state.view==='quality'){if(!state.quality)return toast('Сначала запустите оценку качества.');return download('trassa-quality.csv',csv([['Участок','Час МСК','Эталон','Оценка','Нижняя граница','Верхняя граница','Ошибка','Попадание'],...state.quality.samples.map(s=>[areaNames[s.area],s.hour,s.truth,s.estimate,...s.ci90,s.error,s.covered])]));}if(state.view==='observers'){return download('trassa-observers.csv',csv([['Код','Название','Тип','Формат','Широта','Долгота','Вероятность регистрации','Погрешность м'],...state.observers.map(o=>[o.code,o.name,o.type,o.format,o.lat,o.lon,o.p_detect,o.accuracy_m])]));}if(!state.flow||state.flow.suppressed)return toast('Рассчитайте поток для доступной по k-анонимности группы.');const r=state.flow;download('trassa-flow.csv',csv([['Показатель','Значение'],['Участок',$('map-area-label').textContent],['С',r.from],['До',r.to],['Оценка людей',r.people],['Наблюдено',r.observed],['Достроено',r.inferred],['CI 90% нижняя',r.ci90[0]],['CI 90% верхняя',r.ci90[1]],['Метод',r.method],[],['Час МСК','Оценка','Наблюдено'],...r.by_hour.map(x=>[x.hour,x.people,x.observed]),[],['Источник','Уникальные субъекты'],...r.by_source.map(x=>[x.name,x.count])]));}
+async function poll(){try{const job=await api('/simulation/status');showJob(job);if(job.running){state.jobWasRunning=true;banner(`${state.ready?'Новая модель':'Первая модель'} · ${job.stage} · ${Math.round(job.progress*100)}%`);}else if(state.jobWasRunning||!state.ready){const hadModel=state.ready;state.jobWasRunning=false;if(job.error){banner(job.error,true);if(hadModel)toast(job.error,true);}else{banner('');state.flow=null;state.quality=null;if(state.route?.mode!=='manual'){state.route=null;clearRoute();}await loadData();toast('Модель готова. Можно исследовать потоки и маршруты.');}}}catch(e){banner(`Нет связи с сервером: ${e.message}`,true);}finally{pollTimer=setTimeout(poll,1800);}}
+function exportReport(){if(state.view==='route'){if(!state.route)return toast('Сначала постройте маршрут.');return download(`route-${state.route.entity_id??'manual'}.geojson`,JSON.stringify(state.route.geojson,null,2),'application/geo+json');}if(state.view==='quality'){if(!state.quality)return toast('Сначала запустите оценку качества.');return download('trassa-quality.csv',csv([['Участок','Час МСК','Эталон','Оценка','Нижняя граница','Верхняя граница','Ошибка','Попадание'],...state.quality.samples.map(s=>[areaNames[s.area],s.hour,s.truth,s.estimate,...s.ci90,s.error,s.covered])]));}if(state.view==='observers'){return download('trassa-observers.csv',csv([['Код','Название','Тип','Формат','Широта','Долгота','Вероятность регистрации','Погрешность м'],...state.observers.map(o=>[o.code,o.name,o.type,o.format,o.lat,o.lon,o.p_detect,o.accuracy_m])]));}if(!state.flow||state.flow.suppressed)return toast('Рассчитайте поток для доступной по k-анонимности группы.');const r=state.flow;download('trassa-flow.csv',csv([['Показатель','Значение'],['Участок',$('map-area-label').textContent],['С',r.from],['До',r.to],['Оценка людей',r.people],['Наблюдено',r.observed],['Достроено',r.inferred],['CI 90% нижняя',r.ci90[0]],['CI 90% верхняя',r.ci90[1]],['Метод',r.method],[],['Час МСК','Оценка','Наблюдено'],...r.by_hour.map(x=>[x.hour,x.people,x.observed]),[],['Источник','Уникальные субъекты'],...r.by_source.map(x=>[x.name,x.count])]));}
 async function compare(){if(!state.flow)return toast('Сначала рассчитайте поток.');await busy($('compare-button'),async()=>{const current=currentQuery(),other=$('area').value==='m4'?'kashira':'m4';const result=await api('/flow/compare',{queries:[current,{...current,segment:{area:other}}]});$('comparison').hidden=false;$('comparison').innerHTML=`<div class="panel-title">${icon('compare')}<h2>Сравнение участков</h2></div><div class="comparison-cards">${result.results.map((r,i)=>`<div class="comparison-card"><p>${i===0?esc($('map-area-label').textContent):areaNames[other]}</p><strong>${r.suppressed?'Группа скрыта':fmt(r.people)+' человек'}</strong><p>${r.suppressed?'Порог k = 10':`90% интервал: ${r.ci90.map(fmt).join(' – ')}`}</p></div>`).join('')}</div>`;$('comparison').scrollIntoView({behavior:'smooth',block:'nearest'});});}
 // Event wiring is kept here so all controls have a single, reviewable action.
 document.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>navigate(button.dataset.view));
@@ -81,12 +225,16 @@ document.querySelectorAll('[data-basemap]').forEach(button=>button.onclick=()=>{
 $('fit-map').onclick=()=>fitMap('flow-map');$('toggle-observers').onclick=()=>{state.observerLayer=!state.observerLayer;$('toggle-observers').setAttribute('aria-pressed',String(state.observerLayer));if(state.observerLayer)renderObservers('flow-map');else clearLayer('flow-map:observers');};
 $('draw-polygon').onclick=()=>{if(state.drawing)return stopDrawing();state.drawing=true;state.draw=[];$('draw-actions').hidden=false;$('finish-draw').disabled=true;$('draw-polygon').setAttribute('aria-pressed','true');state.maps['flow-map'].getContainer().style.cursor='crosshair';$('draw-hint').textContent='Выберите минимум 3 точки на карте';};$('cancel-draw').onclick=stopDrawing;$('finish-draw').onclick=()=>{if(state.draw.length<3)return;const coords=[...state.draw,state.draw[0]];invalidateFlow();state.custom={geometry:{type:'Polygon',coordinates:[coords]}};$('area').value='custom';$('map-area-label').textContent='Выбранная зона';state.flow=null;stopDrawing();renderSelected();toast('Зона выбрана. Нажмите «Рассчитать поток».');};
 $('observer-filters').onclick=e=>{const button=e.target.closest('[data-type]');if(!button)return;state.filter=button.dataset.type;document.querySelectorAll('[data-type]').forEach(b=>b.classList.toggle('active',b===button));renderObserverList();};$('observer-search').oninput=renderObserverList;$('coverage-toggle').onchange=()=>renderObservers();$('observer-list').onclick=e=>{const button=e.target.closest('[data-observer]');if(button)showObserver(state.observers.find(o=>o.id===Number(button.dataset.observer)));};
-$('route-form').onsubmit=buildRoute;$('subject-example').onchange=()=>{if($('subject-example').value){$('subject-id').value=$('subject-example').value;$('subject-type').value='entity_id';}};$('route-timeline').onclick=e=>{const b=e.target.closest('[data-anchor]');if(!b||!state.route)return;const o=state.route.anchors[Number(b.dataset.anchor)];state.maps['route-map'].setView([o.lat,o.lon],15);};$('locate-button').onclick=locateSubject;$('export-geojson').onclick=()=>{if(state.route)download(`route-${state.route.entity_id}.geojson`,JSON.stringify(state.route.geojson,null,2),'application/geo+json');else toast('Сначала постройте маршрут.');};
+$('route-mode').onchange=changeRouteMode;
+$('manual-route-form').onsubmit=buildManualRoute;
+$('add-manual-point').onclick=()=>addManualPoint().querySelector('[data-lat]').focus();
+addManualPoint();addManualPoint();
+$('route-form').onsubmit=buildRoute;$('subject-example').onchange=()=>{if($('subject-example').value){$('subject-id').value=$('subject-example').value;$('subject-type').value='entity_id';}};$('route-timeline').onclick=e=>{const b=e.target.closest('[data-anchor]');if(!b||!state.route)return;const o=state.route.anchors[Number(b.dataset.anchor)];state.maps['route-map'].setView([o.lat,o.lon],15);};$('locate-button').onclick=locateSubject;$('export-geojson').onclick=()=>{if(state.route)download(`route-${state.route.entity_id??'manual'}.geojson`,JSON.stringify(state.route.geojson,null,2),'application/geo+json');else toast('Сначала постройте маршрут.');};
 $('evaluate-button').onclick=evaluateQuality;$('refresh-audit').onclick=refreshAudit;$('export-report').onclick=exportReport;$('compare-button').onclick=compare;
 for(const id of ['open-generator','generate-top'])$(id).onclick=openGenerator;$('close-generator').onclick=closeGenerator;$('drawer-overlay').onclick=closeGenerator;$('become-manager').onclick=()=>changeRole('manager');for(const id of ['gen-cameras','gen-car','gen-noise'])$(id).oninput=updateRanges;$('generator-form').onsubmit=runGenerator;$('cancel-generation').onclick=async()=>{try{await api('/simulation/cancel',{});toast('Отмена запрошена. Текущая модель сохранится.');}catch(e){toast(e.message,true);}};
 document.querySelectorAll('[data-scenario]').forEach(button=>button.onclick=()=>{state.scenario=button.dataset.scenario;document.querySelectorAll('[data-scenario]').forEach(b=>b.classList.toggle('active',b===button));});
 $('open-help').onclick=()=>$('help-dialog').showModal();$('close-help').onclick=()=>$('help-dialog').close();$('help-done').onclick=()=>$('help-dialog').close();$('password-form').onsubmit=async e=>{e.preventDefault();await changeRole(pendingRole,$('role-password').value);$('password-dialog').close();$('role-password').value='';};$('cancel-login').onclick=()=>{$('password-dialog').close();if(state.session)$('role').value=state.session.role;};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('generator').hidden)closeGenerator();if(state.drawing)stopDrawing();}if(e.key==='Tab'&&!$('generator').hidden){const controls=[...$('generator').querySelectorAll('button,input,select,textarea')].filter(el=>!el.disabled&&el.offsetParent!==null),first=controls[0],last=controls.at(-1);if(e.shiftKey&&document.activeElement===first){last.focus();e.preventDefault();}else if(!e.shiftKey&&document.activeElement===last){first.focus();e.preventDefault();}}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('generator').hidden)closeGenerator();if(state.drawing)stopDrawing();if(manualPickingRow)stopManualPicking();}if(e.key==='Tab'&&!$('generator').hidden){const controls=[...$('generator').querySelectorAll('button,input,select,textarea')].filter(el=>!el.disabled&&el.offsetParent!==null),first=controls[0],last=controls.at(-1);if(e.shiftKey&&document.activeElement===first){last.focus();e.preventDefault();}else if(!e.shiftKey&&document.activeElement===last){first.focus();e.preventDefault();}}});
 window.addEventListener('hashchange',()=>navigate(location.hash.slice(1)));window.addEventListener('beforeunload',()=>clearTimeout(pollTimer));
 async function init(){try{state.session=await api('/session');applyAccess();navigate(location.hash.slice(1)||'flow');const summary=await api('/summary');updateSummary(summary);if(summary.ready)await loadData();else{state.jobWasRunning=true;banner('Подготавливаем первую модель. Прогресс доступен в панели генератора.');}poll();}catch(e){banner(e.message,true);if(e.message.includes('вход')){pendingRole='analyst';$('password-dialog').showModal();}else setTimeout(init,3000);}}
 init();

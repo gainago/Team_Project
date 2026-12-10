@@ -17,6 +17,12 @@ struct Edge {
     std::string name, road_class;
     std::vector<Point> geometry;
 };
+struct EdgePosition {
+    uint64_t edge{};
+    size_t segment{};
+    double offset_m{};
+    Point point;
+};
 struct Weight {
     double seconds{};
     uint64_t edge{};
@@ -42,6 +48,7 @@ class RoadGraph {
     std::vector<uint64_t> resolve(const Json &segment) const;
     double path_length(const std::vector<uint64_t> &ids) const;
     double distance_to_edge(Point p, uint64_t id) const;
+    EdgePosition position_on_edge(Point p, uint64_t id) const;
 
   private:
     boost::geometry::index::rtree<std::pair<Box, uint64_t>, boost::geometry::index::quadratic<16>>
