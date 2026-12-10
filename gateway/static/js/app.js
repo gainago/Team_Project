@@ -10,9 +10,10 @@ const sourceIcons=['camera','fuel','plane','shopping','cell','transit'];
 const sourceColors=['#7395cf','#d2b16d','#a79bcf','#8fb99d','#9ab7c2','#d4ba9d'];
 const kindNames={worker:'Работающий',student:'Учащийся',retired:'Пенсионер',courier:'Курьер'};
 let hourlyChart,qualityChart,pollTimer,drawerFocus;
+let startupSession,roleTransition;
 function toast(message,error=false){const t=document.createElement('div');t.className=`toast${error?' error':''}`;t.innerHTML=`${icon(error?'info':'check')}<span>${esc(message)}</span><button class="toast-close" aria-label="Закрыть">×</button>`;t.querySelector('button').onclick=()=>t.remove();$('toast-region').append(t);setTimeout(()=>t.remove(),error?10000:6500);}
 function banner(message,error=false){$('global-status').hidden=!message;$('global-status').className=`status-banner${error?' error':''}`;$('global-status').innerHTML=message?`${icon(error?'info':'activity')}<span>${esc(message)}</span>`:'';}
-async function api(path,body,options={}){const headers={};if(body!==undefined){headers['Content-Type']='application/json';if(state.session?.csrf)headers['X-CSRF-Token']=state.session.csrf;}const response=await fetch(`/api/v1${path}`,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:options.signal});const data=await response.json();if(!response.ok){if(response.status===401&&path!='/session'&&path!='/login')banner('Сессия истекла. Выберите роль для повторного входа.',true);throw new Error(data.error||`Ошибка сервера: ${response.status}`);}return data;}
+async function api(path,body,options={}){if(roleTransition&&path!=='/login'&&path!=='/session')await roleTransition;const headers={};if(body!==undefined){headers['Content-Type']='application/json';if(state.session?.csrf)headers['X-CSRF-Token']=state.session.csrf;}const response=await fetch(`/api/v1${path}`,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:options.signal});const data=await response.json();if(!response.ok){if(response.status===401&&path!='/session'&&path!='/login')banner('Сессия истекла. Выберите роль для повторного входа.',true);throw new Error(data.error||`Ошибка сервера: ${response.status}`);}return data;}
 async function busy(button,fn){if(button.disabled)return;const html=button.innerHTML;button.disabled=true;button.setAttribute('aria-busy','true');button.innerHTML=`${icon('clock')} Расчёт…`;try{return await fn();}catch(e){toast(e.message,true);}finally{button.innerHTML=html;button.disabled=false;button.removeAttribute('aria-busy');}}
 function download(name,content,type='text/csv;charset=utf-8'){const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);}
 function csv(rows){return '\uFEFF'+rows.map(row=>row.map(value=>`"${String(value??'').replaceAll('"','""')}"`).join(';')).join('\r\n');}
@@ -53,7 +54,44 @@ function navigate(view){if(!headings[view])view='flow';state.view=view;document.
 function accessCard(container,role,title,copy){container.innerHTML=`${icon('lock')}<h2>${title}</h2><p>${copy}</p><button class="btn btn-primary" data-access-role="${role}">Войти как ${role==='operator'?'оператор':'руководитель'}</button>`;container.querySelector('button').onclick=()=>changeRole(role);}
 function applyAccess(){const role=state.session?.role;$('route-access').hidden=role==='operator';$('route-content').hidden=role!=='operator';$('quality-access').hidden=role==='manager';$('quality-content').hidden=role!=='manager';accessCard($('route-access'),'operator','Индивидуальные маршруты доступны оператору','Каждый запрос требует основания и записывается в журнал аудита. Все субъекты в этой модели синтетические.');accessCard($('quality-access'),'manager','Оценка качества доступна руководителю','Сравните восстановленные маршруты и оценки потока с изолированным эталоном симулятора.');$('generator-role-note').hidden=role==='manager';$('run-generator').disabled=role!=='manager'||state.jobWasRunning;$('role').value=role||'analyst';$('avatar').textContent=role==='operator'?'О':role==='manager'?'Р':'А';if(!state.session?.demo){document.querySelectorAll('[data-access-role]').forEach(el=>el.textContent='Войти с паролем');$('become-manager').textContent='Войти с паролем руководителя';}}
 let pendingRole;
-async function changeRole(role,password){if(state.session&&!state.session.demo&&password===undefined){pendingRole=role;$('password-dialog').showModal();$('role-password').focus();return;}try{state.session=await api('/login',{role,password:password||''});applyAccess();if(role!=='operator'){state.route=null;clearRoute();stopManualPicking();$('manual-route-form').reset();$('subject-id').value='';$('subject-example').innerHTML='<option value="">Синтетические субъекты</option>';}if(role!=='manager'){state.quality=null;$('quality-table').innerHTML='';$('audit-table').innerHTML='';}navigate(state.view);toast(`Роль: ${$('role').selectedOptions[0].textContent}`);}catch(e){toast(e.message,true);if(state.session)$('role').value=state.session.role;}}
+async function changeRole(role,password){
+  if(startupSession)await startupSession.catch(()=>{});
+  if(roleTransition)return;
+  if(state.session&&!state.session.demo&&password===undefined){
+    pendingRole=role;
+    $('password-dialog').showModal();
+    $('role-password').focus();
+    return;
+  }
+  $('role').disabled=true;
+  const login=api('/login',{role,password:password||''}).then(session=>{state.session=session;});
+  roleTransition=login.catch(()=>{});
+  try{
+    await login;
+    applyAccess();
+    if(role!=='operator'){
+      state.route=null;
+      clearRoute();
+      stopManualPicking();
+      $('manual-route-form').reset();
+      $('subject-id').value='';
+      $('subject-example').innerHTML='<option value="">Синтетические субъекты</option>';
+    }
+    if(role!=='manager'){
+      state.quality=null;
+      $('quality-table').innerHTML='';
+      $('audit-table').innerHTML='';
+    }
+    navigate(state.view);
+    toast(`Роль: ${$('role').selectedOptions[0].textContent}`);
+  }catch(e){
+    toast(e.message,true);
+    if(state.session)$('role').value=state.session.role;
+  }finally{
+    roleTransition=null;
+    $('role').disabled=false;
+  }
+}
 async function loadExamples(){const data=await api('/subjects/examples');const selected=$('subject-example').value;$('subject-example').innerHTML='<option value="">Выберите субъекта</option>'+data.subjects.map(s=>`<option value="${s.entity_id}">${s.entity_id} · ${esc(kindNames[s.kind])} · ${fmt(s.observations)} набл.</option>`).join('');$('subject-example').value=selected;}
 function clearRoute(){
   for(const name of ['route','anchors','zones','accuracy'])clearLayer(`route-map:${name}`);
@@ -356,5 +394,5 @@ document.querySelectorAll('[data-scenario]').forEach(button=>button.onclick=()=>
 $('open-help').onclick=()=>$('help-dialog').showModal();$('close-help').onclick=()=>$('help-dialog').close();$('help-done').onclick=()=>$('help-dialog').close();$('password-form').onsubmit=async e=>{e.preventDefault();await changeRole(pendingRole,$('role-password').value);$('password-dialog').close();$('role-password').value='';};$('cancel-login').onclick=()=>{$('password-dialog').close();if(state.session)$('role').value=state.session.role;};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('generator').hidden)closeGenerator();if(state.drawing)stopDrawing();if(manualPickingRow)stopManualPicking();}if(e.key==='Tab'&&!$('generator').hidden){const controls=[...$('generator').querySelectorAll('button,input,select,textarea')].filter(el=>!el.disabled&&el.offsetParent!==null),first=controls[0],last=controls.at(-1);if(e.shiftKey&&document.activeElement===first){last.focus();e.preventDefault();}else if(!e.shiftKey&&document.activeElement===last){first.focus();e.preventDefault();}}});
 window.addEventListener('hashchange',()=>navigate(location.hash.slice(1)));window.addEventListener('beforeunload',()=>clearTimeout(pollTimer));
-async function init(){try{state.session=await api('/session');applyAccess();navigate(location.hash.slice(1)||'flow');const summary=await api('/summary');updateSummary(summary);if(summary.ready)await loadData();else{state.jobWasRunning=true;banner('Подготавливаем первую модель. Прогресс доступен в панели генератора.');}poll();}catch(e){banner(e.message,true);if(e.message.includes('вход')){pendingRole='analyst';$('password-dialog').showModal();}else setTimeout(init,3000);}}
+async function init(){try{startupSession=api('/session');try{state.session=await startupSession;}finally{startupSession=null;}applyAccess();navigate(location.hash.slice(1)||'flow');const summary=await api('/summary');updateSummary(summary);if(summary.ready)await loadData();else{state.jobWasRunning=true;banner('Подготавливаем первую модель. Прогресс доступен в панели генератора.');}poll();}catch(e){banner(e.message,true);if(e.message.includes('вход')){pendingRole='analyst';$('password-dialog').showModal();}else setTimeout(init,3000);}}
 init();
