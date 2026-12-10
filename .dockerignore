@@ -1,0 +1,12 @@
+.git
+.agents
+.codex
+.aws
+.runtime
+.cache
+build
+node_modules
+*.docx
+*.log
+playwright-report
+test-results

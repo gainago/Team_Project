@@ -1,0 +1,8 @@
+{
+  "camera":{"id":"/plate","id_type":0,"time":"/ts_local","time_format":"moscow","transforms":["hmac","fix_skew","lookup_device_coords"]},
+  "fuel":{"id":"/card_hash","id_type":2,"time":"/dt","time_format":"ru","transforms":["hmac","fix_skew","lookup_device_coords"]},
+  "airport":{"id":"/passengers/0/doc_hash","id_type":3,"time":"/boarding_time","time_format":"iso","transforms":["hmac","fix_skew","lookup_device_coords"]},
+  "store":{"id":"/loyalty","id_type":6,"time":"/ts","time_format":"seconds","transforms":["hmac","fix_skew","lookup_device_coords"]},
+  "cell":{"id":"/imsi_hash","id_type":1,"time":"/ts_ms","time_format":"milliseconds","transforms":["hmac","fix_skew","cell_to_zone"]},
+  "transit":{"id":"/card_no_hash","id_type":5,"time":"/validation_time","time_format":"moscow","transforms":["hmac","fix_skew","lookup_device_coords"]}
+}

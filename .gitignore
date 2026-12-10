@@ -1,0 +1,10 @@
+/build/
+/CMakeUserPresets.json
+/.runtime/
+/.cache/
+/node_modules/
+/audio_*.ogg
+.env
+*.log
+*.pyc
+__pycache__/

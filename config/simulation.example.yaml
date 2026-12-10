@@ -1,0 +1,9 @@
+agents: 1200
+days: 7
+seed: 42
+date: '2026-10-13'
+cameras: 50
+scenario: weekday
+noise: 1.0
+car_share: 0.62
+detection: 0.90
