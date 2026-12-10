@@ -141,6 +141,14 @@ python3 evaluator/report.py \
 ```bash
 python3 -m venv .cache/order-planner-venv
 .cache/order-planner-venv/bin/python -m pip install -r order_planner/requirements.txt
+.cache/order-planner-venv/bin/python -m order_planner.web
+```
+
+Откройте <http://127.0.0.1:18081>. На экране можно переключать цели, сравнивать графики работ, закупки и остаток денег. Кнопка «Сценарий» открывает исходный JSON. Сценарий можно изменить в редакторе или загрузить из файла, затем скачать расчёт вместе с его входными данными.
+
+Для расчёта без браузера используйте CLI.
+
+```bash
 .cache/order-planner-venv/bin/python -m order_planner order_planner/example.json --objective all
 ```
 
