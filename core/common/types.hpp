@@ -77,6 +77,7 @@ struct Dataset {
     std::array<uint64_t, 6> source_counts{};
     std::array<uint64_t, 4> activity_counts{};
     std::string fingerprint;
+    uint64_t storage_run_id{};
 };
 inline double meters(Point a, Point b) {
     constexpr double rad = 3.141592653589793 / 180.0;
