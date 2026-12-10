@@ -72,19 +72,43 @@ uint32_t RoadGraph::nearest_node(Point p) const {
     }
     return id;
 }
-double RoadGraph::distance_to_edge(Point p, uint64_t id) const {
-    const auto &e = edges.at(id);
+namespace {
+struct Projection {
+    size_t segment{};
+    double fraction{}, distance_m{};
+};
+Projection project(Point p, const Edge &edge) {
     double best = 1e30;
-    for (size_t k = 1; k < e.geometry.size(); ++k) {
-        Point a = e.geometry[k - 1], b = e.geometry[k];
-        double coslat = std::cos(p.lat * 3.141592653589793 / 180);
+    Projection projection;
+    const double coslat = std::cos(p.lat * 3.141592653589793 / 180);
+    for (size_t k = 1; k < edge.geometry.size(); ++k) {
+        Point a = edge.geometry[k - 1], b = edge.geometry[k];
         double ax = (a.lon - p.lon) * coslat, ay = a.lat - p.lat, bx = (b.lon - p.lon) * coslat,
                by = b.lat - p.lat;
         double dx = bx - ax, dy = by - ay;
         double t = std::clamp(-(ax * dx + ay * dy) / (dx * dx + dy * dy + 1e-30), 0.0, 1.0);
-        best = std::min(best, std::hypot(ax + t * dx, ay + t * dy) * 111195.0);
+        const double distance = std::hypot(ax + t * dx, ay + t * dy) * 111195.0;
+        if (distance < best) {
+            best = distance;
+            projection = {k - 1, t, distance};
+        }
     }
-    return best;
+    return projection;
+}
+} // namespace
+double RoadGraph::distance_to_edge(Point p, uint64_t id) const {
+    return project(p, edges.at(id)).distance_m;
+}
+EdgePosition RoadGraph::position_on_edge(Point p, uint64_t id) const {
+    const auto &edge = edges.at(id);
+    const auto projection = project(p, edge);
+    auto a = edge.geometry[projection.segment], b = edge.geometry[projection.segment + 1];
+    double offset = meters(a, b) * projection.fraction;
+    for (size_t i = 0; i < projection.segment; ++i)
+        offset += meters(edge.geometry[i], edge.geometry[i + 1]);
+    return {id, projection.segment, std::min(offset, edge.length),
+            {std::lerp(a.lat, b.lat, projection.fraction),
+             std::lerp(a.lon, b.lon, projection.fraction)}};
 }
 std::vector<std::pair<uint64_t, double>> RoadGraph::nearest_edges(Point p, double radius,
                                                                   size_t limit) const {

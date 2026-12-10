@@ -212,6 +212,17 @@ struct Server {
             std::lock_guard lock(audit_mutex);
             return json({{"entries", audit}});
         }
+        if (path == "/api/v1/route/manual" && method == drogon::Post) {
+            if (s.role != "operator")
+                return fail("Требуется роль оператора", 403);
+            auto reason = body.value("reason", std::string());
+            if (reason.size() < 5 || reason.size() > 500 ||
+                reason.find_first_not_of(" \t\r\n") == std::string::npos)
+                return fail("Укажите основание запроса (5–500 символов)", 400);
+            log(s, "route.manual", 0, reason);
+            auto route = reconstruct_manual(graph, body.at("points"));
+            return json(route, route.contains("error") ? 422 : 200);
+        }
         auto data = dataset.load();
         if (path == "/api/v1/summary")
             return json(data ? summary(*data) : Json{{"ready", false}});
