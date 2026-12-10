@@ -229,7 +229,14 @@ struct Server {
                 reason.find_first_not_of(" \t\r\n") == std::string::npos)
                 return fail("Укажите основание запроса (5–500 символов)", 400);
             log(s, "route.manual", 0, reason);
-            auto route = reconstruct_manual(graph, body.at("points"));
+            const auto &points = body.at("points");
+            const bool weighted = body.contains("profile") || std::any_of(
+                points.begin(), points.end(), [](const auto &point) {
+                    return point.contains("source") || point.contains("confidence") ||
+                           point.contains("accuracy_m");
+                });
+            auto route = weighted ? reconstruct_evidence(graph, points, body.value("profile", std::string("auto")))
+                                  : reconstruct_manual(graph, points);
             return json(route, route.contains("error") ? 422 : 200);
         }
         auto data = dataset.load();

@@ -105,6 +105,39 @@ TEST_F(NetworkTest, ManualRouteRejectsImpossibleMovementAndDuplicateTimes) {
     points[1] = {{"lat", 0}, {"lon", 0}, {"at", "2026-10-13T08:01:00+03:00"}};
     EXPECT_TRUE(reconstruct_manual(graph, points).contains("error"));
 }
+TEST_F(NetworkTest, EvidenceRouteChoosesModesAndSkipsAnUnreliableObservation) {
+    auto points = Json::array({
+        {{"lat",55.600}, {"lon",37.6902}, {"at","2026-10-13T10:00:00+03:00"}, {"confidence",1.0}, {"accuracy_m",5}},
+        {{"lat",55.600}, {"lon",37.6925}, {"at","2026-10-13T10:01:45+03:00"}, {"confidence",1.0}, {"accuracy_m",5}},
+        {{"lat",55.600}, {"lon",37.6925}, {"at","2026-10-13T10:03:45+03:00"}, {"source","fuel"}, {"confidence",.98}, {"accuracy_m",5}},
+        {{"lat",55.606}, {"lon",37.6900}, {"at","2026-10-13T10:03:46+03:00"}, {"source","cell"}, {"confidence",.15}, {"accuracy_m",25}},
+        {{"lat",55.606}, {"lon",37.6990}, {"at","2026-10-13T10:05:15+03:00"}, {"confidence",1.0}, {"accuracy_m",5}},
+    });
+    const auto route = reconstruct_evidence(graph, points, "auto");
+    ASSERT_FALSE(route.contains("error")) << route.dump();
+    ASSERT_EQ(route["used"], 4);
+    EXPECT_EQ(route["anchors"][3]["used"], false);
+    ASSERT_EQ(route["geojson"]["features"].size(), 3);
+    const auto &features = route["geojson"]["features"];
+    EXPECT_EQ(features[0]["properties"]["mode"], "walk");
+    EXPECT_EQ(features[1]["properties"]["mode"], "stop");
+    EXPECT_EQ(features[2]["properties"]["mode"], "car");
+    EXPECT_TRUE(reconstruct_evidence(graph, points, "walk").contains("error"));
+    points[2]["confidence"] = 1.0;
+    points[3]["confidence"] = 1.0;
+    EXPECT_TRUE(reconstruct_evidence(graph, points, "auto").contains("error"));
+}
+TEST_F(NetworkTest, EvidenceRouteValidatesReliabilityAndSupportsSimultaneousReports) {
+    auto points = Json::array({
+        {{"lat",55.60}, {"lon",37.691}, {"at","2026-10-13T10:00:00+03:00"}, {"confidence",1.0}},
+        {{"lat",55.60}, {"lon",37.691}, {"at","2026-10-13T07:00:00Z"}, {"confidence",1.0}},
+    });
+    const auto route = reconstruct_evidence(graph, points, "auto");
+    ASSERT_FALSE(route.contains("error"));
+    EXPECT_EQ(route["geojson"]["features"][0]["properties"]["mode"], "stop");
+    points[1]["confidence"] = 1.1;
+    EXPECT_THROW(reconstruct_evidence(graph, points, "auto"), std::invalid_argument);
+}
 TEST_F(NetworkTest, NativeFormatsNormalizeSameTime) {
     MappingEngine m(std::string(TRASSA_SOURCE_DIR) + "/config/mappings.json", "test");
     Agent a;

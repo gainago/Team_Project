@@ -29,6 +29,8 @@ void RoadGraph::load(const std::string &file) {
         edge.speed = e.value("maxspeed_kmh", 50.0);
         edge.name = e.value("name", std::string("Местная дорога"));
         edge.road_class = e.value("road_class", std::string("residential"));
+        edge.bidirectional = !e.value("oneway", false);
+        edge.reversed = reverse;
         if (e.contains("geometry")) {
             for (const auto &p : e["geometry"])
                 edge.geometry.push_back({p[1], p[0]});
@@ -53,8 +55,9 @@ void RoadGraph::load(const std::string &file) {
         edges.push_back(std::move(edge));
     };
     for (const auto &e : j.at("edges")) {
+        const auto start = edges.size();
         add(e, false);
-        if (!e.value("oneway", false))
+        if (edges.size() > start && edges.back().bidirectional)
             add(e, true);
     }
     if (nodes.empty() || edges.empty())
