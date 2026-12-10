@@ -47,7 +47,7 @@ function renderFlow(result){state.flow=result;const suppressed=result.suppressed
 function renderHourly(items){hourlyChart?.destroy();$('hourly-empty').hidden=items.some(x=>x.people!=null);if(!window.Chart)return;Chart.defaults.font.family="Manrope, system-ui, sans-serif";Chart.defaults.color='#9aa7b7';Chart.defaults.font.size=10;hourlyChart=new Chart($('hourly-chart'),{type:'bar',data:{labels:items.map(x=>`${String(x.hour).padStart(2,'0')}:00`),datasets:[{data:items.map(x=>x.people),backgroundColor:items.map(x=>x.people===Math.max(...items.map(i=>i.people||0))?'#a5cb58':'#cde4a4'),hoverBackgroundColor:'#adc969',borderRadius:4,barPercentage:.64,categoryPercentage:.82}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{backgroundColor:'#203349',padding:11,callbacks:{label:ctx=>`${fmt(ctx.raw)} человек`}}},scales:{x:{grid:{display:false},border:{display:false},ticks:{maxTicksLimit:12,maxRotation:0}},y:{beginAtZero:true,border:{display:false},grid:{color:'#f0f3f6'},ticks:{maxTicksLimit:4,padding:10}}}}});}
 function renderSources(items){const max=Math.max(1,...items.map(x=>x.count||0));$('source-bars').innerHTML=items.length?items.map((x,i)=>`<div class="source-item">${icon(sourceIcons[i])}<span>${esc(x.name)}</span><strong>${x.count==null?'&lt; 10':fmt(x.count)}</strong><div class="source-progress"><div style="width:${Math.max(0,(x.count||0)/max*100)}%;background:${sourceColors[i]}"></div></div></div>`).join(''):'<p class="empty-copy">Данные скрыты по порогу k-анонимности.</p>';}
 async function calculateFlow(){if(!state.ready)return toast('Дождитесь завершения генерации модели.');const id=++state.flowRequest;const query=currentQuery();await busy($('calculate-flow'),async()=>{const result=await api('/flow/count',query);if(id!==state.flowRequest)return;renderFlow(result);$('comparison').hidden=true;});}
-async function loadData(){const summary=await api('/summary');updateSummary(summary);if(!summary.ready)return;const [network,observers]=await Promise.all([state.network?Promise.resolve(state.network):api('/map/edges'),api('/observers')]);state.network=network;state.observers=observers.observers;for(const id of Object.keys(state.maps))renderNetwork(id);renderSelected();renderObserverList();if(state.view==='route'&&state.session?.role==='operator')await loadExamples();await calculateFlow();}
+async function loadData(){const summary=await api('/summary');updateSummary(summary);if(!summary.ready)return;const [network,observers]=await Promise.all([state.network?Promise.resolve(state.network):api('/map/edges'),api('/observers')]);state.network=network;state.observers=observers.observers;fillManualObservers();for(const id of Object.keys(state.maps))renderNetwork(id);renderSelected();renderObserverList();if(state.view==='route'&&state.session?.role==='operator')await loadExamples();await calculateFlow();}
 const headings={flow:['Аналитика потоков','От отдельных наблюдений — к полной картине движения.'],route:['Маршруты субъектов','Восстановите путь по разрозненным наблюдениям.'],observers:['Источники и покрытие','Поймите, где система видит движение и что остаётся за кадром.'],quality:['Качество и аудит','Измерьте точность алгоритмов на синтетическом эталоне.']};
 function navigate(view){if(!headings[view])view='flow';state.view=view;document.querySelectorAll('.view').forEach(el=>el.classList.toggle('active',el.id===`view-${view}`));document.querySelectorAll('[data-view]').forEach(el=>{el.classList.toggle('active',el.dataset.view===view);if(el.dataset.view===view)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});$('page-title').textContent=headings[view][0];$('page-subtitle').textContent=headings[view][1];history.replaceState(null,'',`#${view}`);applyAccess();requestAnimationFrame(()=>{const id=view==='flow'?'flow-map':view==='route'?'route-map':view==='observers'?'observer-map':null;if(id){const map=createMap(id);map?.invalidateSize();if(view==='flow')renderSelected();if(view==='observers')renderObserverList();}if(view==='route'&&state.session?.role==='operator'&&state.ready)loadExamples().catch(e=>toast(e.message,true));});}
 function accessCard(container,role,title,copy){container.innerHTML=`${icon('lock')}<h2>${title}</h2><p>${copy}</p><button class="btn btn-primary" data-access-role="${role}">Войти как ${role==='operator'?'оператор':'руководитель'}</button>`;container.querySelector('button').onclick=()=>changeRole(role);}
@@ -56,7 +56,7 @@ let pendingRole;
 async function changeRole(role,password){if(state.session&&!state.session.demo&&password===undefined){pendingRole=role;$('password-dialog').showModal();$('role-password').focus();return;}try{state.session=await api('/login',{role,password:password||''});applyAccess();if(role!=='operator'){state.route=null;clearRoute();stopManualPicking();$('manual-route-form').reset();$('subject-id').value='';$('subject-example').innerHTML='<option value="">Синтетические субъекты</option>';}if(role!=='manager'){state.quality=null;$('quality-table').innerHTML='';$('audit-table').innerHTML='';}navigate(state.view);toast(`Роль: ${$('role').selectedOptions[0].textContent}`);}catch(e){toast(e.message,true);if(state.session)$('role').value=state.session.role;}}
 async function loadExamples(){const data=await api('/subjects/examples');const selected=$('subject-example').value;$('subject-example').innerHTML='<option value="">Выберите субъекта</option>'+data.subjects.map(s=>`<option value="${s.entity_id}">${s.entity_id} · ${esc(kindNames[s.kind])} · ${fmt(s.observations)} набл.</option>`).join('');$('subject-example').value=selected;}
 function clearRoute(){
-  for(const name of ['route','anchors','zones'])clearLayer(`route-map:${name}`);
+  for(const name of ['route','anchors','zones','accuracy'])clearLayer(`route-map:${name}`);
   $('route-timeline').className='timeline-empty';
   $('route-timeline').textContent='Постройте маршрут, чтобы изучить наблюдения.';
   $('route-summary').textContent=$('route-mode').value==='manual'?'Задайте позиции и время':'Выберите синтетического субъекта и период';
@@ -64,6 +64,9 @@ function clearRoute(){
   $('anchor-count').textContent='0 точек';
   $('timeline-subtitle').textContent='Опорные точки, источники и точность положения';
   $('location-controls').hidden=true;
+  $('evidence-results').hidden=true;
+  $('evidence-legend').hidden=$('route-mode').value!=='manual';
+  $('subject-legend').hidden=$('route-mode').value==='manual';
 }
 let manualPickingRow;
 function stopManualPicking(){
@@ -89,10 +92,41 @@ function labelManualPoints(){
     remove.hidden=rows.length<=2;
     remove.setAttribute('aria-label',`Удалить точку ${index+1}`);
   });
-  $('add-manual-point').disabled=rows.length>=30;
+  $('add-manual-point').disabled=rows.length>=60;
+}
+const evidenceSources={
+  manual:['Ручное наблюдение',92,25],camera:['Камера',95,18],cell:['Вышка связи',60,380],
+  fuel:['Заправка',88,65],transit:['Транспорт',85,45],store:['Магазин',80,80],airport:['Аэропорт',85,150],
+};
+const evidenceModes={walk:['Пешком','#16816f'],car:['На машине','#4569c8'],stop:['Остановка','#ac5921']};
+function fillManualObservers(){
+  const options=state.observers.map(observer=>{
+    const option=document.createElement('option');
+    option.value=observer.code;
+    option.label=observer.name;
+    return option;
+  });
+  $('manual-observers').replaceChildren(...options);
+}
+function setPointSource(row,source){
+  row.querySelector('[data-source]').value=source;
+  row.querySelector('[data-confidence]').value=evidenceSources[source][1];
+  row.querySelector('[data-accuracy]').value=evidenceSources[source][2];
 }
 function addManualPoint(){
   const row=$('manual-point-template').content.firstElementChild.cloneNode(true);
+  row.querySelector('[data-source]').onchange=event=>setPointSource(row,event.target.value);
+  row.querySelector('[data-observer]').onchange=event=>{
+    const code=event.target.value.trim().toUpperCase();
+    const observer=state.observers.find(item=>item.code.toUpperCase()===code);
+    if(!observer)return;
+    const source=Object.hasOwn(evidenceSources,observer.type)?observer.type:'manual';
+    setPointSource(row,source);
+    row.querySelector('[data-lat]').value=observer.lat;
+    row.querySelector('[data-lon]').value=observer.lon;
+    if(Number.isFinite(observer.accuracy_m))
+      row.querySelector('[data-accuracy]').value=Math.max(5,Math.min(2000,Math.round(observer.accuracy_m)));
+  };
   row.querySelector('[data-remove]').onclick=()=>{
     if(manualPickingRow===row)stopManualPicking();
     row.remove();
@@ -148,22 +182,92 @@ async function buildManualRoute(e){
     const points=[...$('manual-points').children].map(row=>{
       const at=row.querySelector('[data-at]').value;
       return {lat:row.querySelector('[data-lat]').valueAsNumber,lon:row.querySelector('[data-lon]').valueAsNumber,
-        at:`${at.length===16?at+':00':at}+03:00`};
+        at:`${at.length===16?at+':00':at}+03:00`,source:row.querySelector('[data-source]').value,
+        confidence:row.querySelector('[data-confidence]').valueAsNumber/100,
+        accuracy_m:row.querySelector('[data-accuracy]').valueAsNumber};
     });
     state.route=null;
     clearRoute();
-    const route=await api('/route/manual',{reason,points});
+    const route=await api('/route/manual',{reason,points,profile:$('manual-profile').value});
     if(state.session!==session||$('route-mode').value!=='manual')return;
     state.route=route;
     renderRoute();
   });
 }
+const routeDemo=[
+  [55.6743754,37.62638648,'10:00:00','manual',100,12],
+  [55.67327452,37.62680715,'10:01:35','camera',96,12],
+  [55.67327452,37.62680715,'10:03:35','fuel',97,18],
+  [55.6869,37.6405,'10:03:39','cell',20,300],
+  [55.6674198,37.6289745,'10:04:24','camera',100,12],
+];
+function loadManualDemo(){
+  stopManualPicking();
+  $('manual-points').replaceChildren();
+  $('manual-profile').value='auto';
+  for(const [lat,lon,time,source,confidence,accuracy] of routeDemo){
+    const row=addManualPoint();
+    setPointSource(row,source);
+    row.querySelector('[data-lat]').value=lat;
+    row.querySelector('[data-lon]').value=lon;
+    row.querySelector('[data-at]').value='2026-10-13T'+time;
+    row.querySelector('[data-confidence]').value=confidence;
+    row.querySelector('[data-accuracy]').value=accuracy;
+  }
+  $('manual-reason').value='Демонстрация реконструкции по синтетическим наблюдениям';
+  $('manual-route-form').requestSubmit();
+}
+function displayedRoute(){
+  const route=state.route;
+  return route?.variants?{...route,...route.variants[route.variantIndex??0]}:route;
+}
+function showEvidenceAccuracy(){
+  clearLayer('route-map:accuracy');
+  const route=displayedRoute(), map=state.maps['route-map'];
+  if(!route||route.model!=='evidence'||!map||!$('show-accuracy').checked)return;
+  state.layers['route-map:accuracy']=L.layerGroup(route.anchors.map(point=>
+    L.circle([point.lat,point.lon],{radius:point.accuracy_m,interactive:false,weight:1,dashArray:'4,4',
+      color:point.used?'#5e83ae':'#b35f79',fillOpacity:.07}))).addTo(map);
+}
+function renderEvidencePanel(route){
+  const current=route.variantIndex??0;
+  $('evidence-results').hidden=false;
+  $('evidence-variants').replaceChildren(...route.variants.map((variant,index)=>{
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='evidence-variant';
+    button.setAttribute('aria-pressed',String(index===current));
+    const title=document.createElement('strong');
+    title.textContent=index===0?'Лучшее соответствие':`Альтернатива ${index}`;
+    const detail=document.createElement('small');
+    detail.textContent=`${(variant.distance_m/1000).toFixed(2)} км · ${variant.used} из ${variant.anchors.length} точек · потери ${variant.score.toFixed(2)}`;
+    button.append(title,detail);
+    button.onclick=()=>{
+      state.route.variantIndex=index;
+      renderRoute();
+      $('evidence-variants').children[index].focus({preventScroll:true});
+    };
+    return button;
+  }));
+  $('evidence-metrics').innerHTML=[
+    `Учтено ${route.used} из ${route.anchors.length}`, `Движение ${durationLabel(route.duration_s)}`,
+    `Остановки ${durationLabel(route.stationary_s)}`, `Потери модели ${route.score.toFixed(2)}`,
+  ].map(text=>`<span class="tag">${text}</span>`).join('');
+  $('evidence-legs').innerHTML=route.geojson.features.map(({properties:p})=>{
+    const from=`${moscowTime(p.from_ms)}–${moscowTime(p.to_ms)}`;
+    return `<div class="evidence-mode ${p.mode}"><strong>${evidenceModes[p.mode][0]}</strong><span>${from} · ${p.mode==='stop'?durationLabel(p.elapsed_s):fmt(p.distance_m)+' м'}</span></div>`;
+  }).join('');
+}
+function durationLabel(value){
+  const seconds=Math.round(value);
+  return seconds<60?`${fmt(seconds)} с`:`${fmt(Math.floor(seconds/60))} мин ${fmt(seconds%60)} с`;
+}
 const manualDateTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'medium'});
 function renderRoute(){
   clearRoute();
-  const route=state.route;
+  const route=displayedRoute();
   if(!route)return;
-  const manual=route.mode==='manual';
+  const manual=route.mode==='manual', evidence=route.model==='evidence';
   const map=createMap('route-map');
   map.invalidateSize();
   if(!route.geojson.features.length){
@@ -171,25 +275,39 @@ function renderRoute(){
     $('route-summary').textContent='Нет данных за выбранный период';
     return;
   }
-  state.layers['route-map:route']=L.geoJSON(route.geojson,{style:f=>({
-    color:manual||f.properties.confidence>.6?'#527fc3':'#8fa3c3',weight:4,opacity:.85,
-    dashArray:f.properties.inferred?'6,5':undefined,
-  })}).addTo(map);
+  const lines=state.layers['route-map:route']=L.geoJSON(route.geojson,{
+    style:f=>({
+      color:evidenceModes[f.properties.mode]?.[1]??(manual||f.properties.confidence>.6?'#527fc3':'#8fa3c3'),
+      weight:evidence?5:4,opacity:.88,dashArray:evidence?(f.properties.mode==='walk'?'5,6':undefined):
+        (f.properties.inferred?'6,5':undefined),
+    }),
+    pointToLayer:(f,point)=>L.circleMarker(point,{radius:9,color:'#ac5921',weight:2,fillColor:'#f6c47b',fillOpacity:.9}),
+    onEachFeature:(f,layer)=>{
+      if(!evidence)return;
+      const p=f.properties;
+      layer.bindPopup(`<strong>${evidenceModes[p.mode][0]}</strong>${durationLabel(p.mode==='stop'?p.elapsed_s:p.duration_s)}`);
+    },
+  }).addTo(map);
   const anchors=L.layerGroup();
   const label=o=>manual?manualDateTime.format(o.ts_ms):moscowTime(o.ts);
-  const source=o=>manual?'Заданная позиция':sourceNames[o.source_id-1];
-  const accuracy=o=>manual?`До дороги: ${fmt(o.snap_distance_m)} м`:`± ${fmt(o.accuracy_m)} м`;
+  const source=o=>evidence?evidenceSources[o.source][0]:manual?'Заданная позиция':sourceNames[o.source_id-1];
+  const accuracy=o=>evidence?`${pct(o.confidence)} уверенности · ±${fmt(o.accuracy_m)} м`:
+    manual?`До дороги: ${fmt(o.snap_distance_m)} м`:`± ${fmt(o.accuracy_m)} м`;
   route.anchors.forEach((o,i)=>L.circleMarker([o.lat,o.lon],{
-    radius:i===0||i===route.anchors.length-1?6:4,weight:2,color:'#fff',
-    fillColor:i===0?'#8fac5d':'#6289c1',fillOpacity:1,
-  }).bindPopup(`<strong>${label(o)}</strong>${source(o)}<br>${accuracy(o)}`).addTo(anchors));
+    radius:i===0||i===route.anchors.length-1||evidence?6:4,weight:2,color:o.used===false?'#a54d69':'#fff',
+    fillColor:o.used===false?'#e1b5c3':i===0?'#8fac5d':'#6289c1',fillOpacity:o.used===false?.75:1,
+  }).bindPopup(`<strong>${label(o)}</strong>${source(o)}<br>${accuracy(o)}${o.reason?'<br>'+esc(o.reason):''}`).addTo(anchors));
   anchors.addTo(map);
   state.layers['route-map:anchors']=anchors;
-  fitMap('route-map');
-  const length=`${(route.distance_m/1000).toFixed(1)} км`;
+  if(evidence){
+    map.fitBounds(lines.getBounds(),{padding:[50,50],maxZoom:16});
+    showEvidenceAccuracy();
+    renderEvidencePanel(route);
+  }else fitMap('route-map');
+  const length=`${(route.distance_m/1000).toFixed(2)} км`;
   if(manual){
-    $('route-confidence').textContent='Предполагаемый путь';
-    $('route-summary').textContent=`По заданным точкам · ${length} · ${fmt(Math.ceil(route.duration_s/60))} мин по графу`;
+    $('route-confidence').textContent=evidence?'Оценка по наблюдениям':'Предполагаемый путь';
+    $('route-summary').textContent=`По заданным точкам · ${length} · ${durationLabel(route.duration_s)} движения`;
     $('timeline-subtitle').textContent='Заданные позиции · МСК';
   }else{
     $('route-confidence').textContent=`Достоверность ${pct(route.confidence)}`;
@@ -199,7 +317,7 @@ function renderRoute(){
   $('anchor-count').textContent=`${route.anchors.length} точек`;
   $('route-timeline').className='timeline-points';
   $('route-timeline').innerHTML=route.anchors.slice(0,80).map((o,i)=>
-    `<div class="timeline-point"><strong>${label(o)}</strong><span>${source(o)}</span><span>${accuracy(o)}</span><button data-anchor="${i}">Показать на карте</button></div>`).join('');
+    `<div class="timeline-point${o.used===false?' excluded':''}"><strong>${label(o)}</strong><span>${source(o)}</span><span>${accuracy(o)}</span>${evidence?`<span>${o.used?'Учтено':esc(o.reason)}</span>`:''}<button data-anchor="${i}">Показать на карте</button></div>`).join('');
   $('location-controls').hidden=manual;
 }
 async function locateSubject(){if(!state.route||state.route.mode==='manual')return toast('Выберите маршрут субъекта.');await busy($('locate-button'),async()=>{const query=new URLSearchParams({at:`${state.route.date}T${$('locate-time').value}:00+03:00`,reason:state.route.reason});const result=await api(`/subject/${state.route.entity_id}/locate?${query}`);clearLayer('route-map:zones');if(!result.zones.length)return toast(result.message||'Нет данных для оценки положения');const group=L.layerGroup();result.zones.forEach((z,i)=>L.circle([z.lat,z.lon],{radius:z.radius_m,color:'#9cb76d',weight:2,fillColor:'#b6d385',fillOpacity:.20}).bindPopup(`<strong>Зона ${i+1}</strong>Вероятность: ${pct(z.probability)}<br>H3: ${z.h3}`).addTo(group));group.addTo(state.maps['route-map']);state.layers['route-map:zones']=group;const z=result.zones[0];state.maps['route-map'].setView([z.lat,z.lon],12);$('locate-note').textContent=result.stale?'Последнее наблюдение старше 2 часов':`Последнее наблюдение: ${moscowTime(result.last_observation)} · масса топ-3 ${pct(result.zones.reduce((s,z)=>s+z.probability,0))}`;});}
@@ -212,7 +330,7 @@ function updateRanges(){$('cameras-output').textContent=$('gen-cameras').value;$
 async function runGenerator(e){e.preventDefault();if(state.session?.role!=='manager')return toast('Переключитесь на роль руководителя.',true);const config={agents:Number($('gen-agents').value),days:Number($('gen-days').value),date:$('gen-date').value,seed:Number($('gen-seed').value),cameras:Number($('gen-cameras').value),car_share:Number($('gen-car').value)/100,noise:Number($('gen-noise').value)/10,detection:.90,scenario:state.scenario};try{await api('/simulation/start',config);state.jobWasRunning=true;showJob({running:true,progress:0,stage:'Запуск модели'});banner('Новая модель создаётся в фоне. Текущие данные доступны до завершения.');toast('Генерация запущена. Панель можно закрыть.');}catch(e){toast(e.message,true);}}
 function showJob(job){$('generator-progress').hidden=!job.running&&job.progress!==1;$('generator-stage').textContent=job.stage;$('generator-percent').textContent=`${Math.round(job.progress*100)}%`;$('generator-progress-bar').style.width=`${job.progress*100}%`;$('run-generator').disabled=job.running||state.session?.role!=='manager';$('cancel-generation').hidden=!job.running;}
 async function poll(){try{const job=await api('/simulation/status');showJob(job);if(job.running){state.jobWasRunning=true;banner(`${state.ready?'Новая модель':'Первая модель'} · ${job.stage} · ${Math.round(job.progress*100)}%`);}else if(state.jobWasRunning||!state.ready){const hadModel=state.ready;state.jobWasRunning=false;if(job.error){banner(job.error,true);if(hadModel)toast(job.error,true);}else{banner('');state.flow=null;state.quality=null;if(state.route?.mode!=='manual'){state.route=null;clearRoute();}await loadData();toast('Модель готова. Можно исследовать потоки и маршруты.');}}}catch(e){banner(`Нет связи с сервером: ${e.message}`,true);}finally{pollTimer=setTimeout(poll,1800);}}
-function exportReport(){if(state.view==='route'){if(!state.route)return toast('Сначала постройте маршрут.');return download(`route-${state.route.entity_id??'manual'}.geojson`,JSON.stringify(state.route.geojson,null,2),'application/geo+json');}if(state.view==='quality'){if(!state.quality)return toast('Сначала запустите оценку качества.');return download('trassa-quality.csv',csv([['Участок','Час МСК','Эталон','Оценка','Нижняя граница','Верхняя граница','Ошибка','Попадание'],...state.quality.samples.map(s=>[areaNames[s.area],s.hour,s.truth,s.estimate,...s.ci90,s.error,s.covered])]));}if(state.view==='observers'){return download('trassa-observers.csv',csv([['Код','Название','Тип','Формат','Широта','Долгота','Вероятность регистрации','Погрешность м'],...state.observers.map(o=>[o.code,o.name,o.type,o.format,o.lat,o.lon,o.p_detect,o.accuracy_m])]));}if(!state.flow||state.flow.suppressed)return toast('Рассчитайте поток для доступной по k-анонимности группы.');const r=state.flow;download('trassa-flow.csv',csv([['Показатель','Значение'],['Участок',$('map-area-label').textContent],['С',r.from],['До',r.to],['Оценка людей',r.people],['Наблюдено',r.observed],['Достроено',r.inferred],['CI 90% нижняя',r.ci90[0]],['CI 90% верхняя',r.ci90[1]],['Метод',r.method],[],['Час МСК','Оценка','Наблюдено'],...r.by_hour.map(x=>[x.hour,x.people,x.observed]),[],['Источник','Уникальные субъекты'],...r.by_source.map(x=>[x.name,x.count])]));}
+function exportReport(){if(state.view==='route'){if(!state.route)return toast('Сначала постройте маршрут.');return download(`route-${state.route.entity_id??'manual'}.geojson`,JSON.stringify(displayedRoute().geojson,null,2),'application/geo+json');}if(state.view==='quality'){if(!state.quality)return toast('Сначала запустите оценку качества.');return download('trassa-quality.csv',csv([['Участок','Час МСК','Эталон','Оценка','Нижняя граница','Верхняя граница','Ошибка','Попадание'],...state.quality.samples.map(s=>[areaNames[s.area],s.hour,s.truth,s.estimate,...s.ci90,s.error,s.covered])]));}if(state.view==='observers'){return download('trassa-observers.csv',csv([['Код','Название','Тип','Формат','Широта','Долгота','Вероятность регистрации','Погрешность м'],...state.observers.map(o=>[o.code,o.name,o.type,o.format,o.lat,o.lon,o.p_detect,o.accuracy_m])]));}if(!state.flow||state.flow.suppressed)return toast('Рассчитайте поток для доступной по k-анонимности группы.');const r=state.flow;download('trassa-flow.csv',csv([['Показатель','Значение'],['Участок',$('map-area-label').textContent],['С',r.from],['До',r.to],['Оценка людей',r.people],['Наблюдено',r.observed],['Достроено',r.inferred],['CI 90% нижняя',r.ci90[0]],['CI 90% верхняя',r.ci90[1]],['Метод',r.method],[],['Час МСК','Оценка','Наблюдено'],...r.by_hour.map(x=>[x.hour,x.people,x.observed]),[],['Источник','Уникальные субъекты'],...r.by_source.map(x=>[x.name,x.count])]));}
 async function compare(){if(!state.flow)return toast('Сначала рассчитайте поток.');await busy($('compare-button'),async()=>{const current=currentQuery(),other=$('area').value==='m4'?'kashira':'m4';const result=await api('/flow/compare',{queries:[current,{...current,segment:{area:other}}]});$('comparison').hidden=false;$('comparison').innerHTML=`<div class="panel-title">${icon('compare')}<h2>Сравнение участков</h2></div><div class="comparison-cards">${result.results.map((r,i)=>`<div class="comparison-card"><p>${i===0?esc($('map-area-label').textContent):areaNames[other]}</p><strong>${r.suppressed?'Группа скрыта':fmt(r.people)+' человек'}</strong><p>${r.suppressed?'Порог k = 10':`90% интервал: ${r.ci90.map(fmt).join(' – ')}`}</p></div>`).join('')}</div>`;$('comparison').scrollIntoView({behavior:'smooth',block:'nearest'});});}
 // Event wiring is kept here so all controls have a single, reviewable action.
 document.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>navigate(button.dataset.view));
@@ -227,9 +345,11 @@ $('draw-polygon').onclick=()=>{if(state.drawing)return stopDrawing();state.drawi
 $('observer-filters').onclick=e=>{const button=e.target.closest('[data-type]');if(!button)return;state.filter=button.dataset.type;document.querySelectorAll('[data-type]').forEach(b=>b.classList.toggle('active',b===button));renderObserverList();};$('observer-search').oninput=renderObserverList;$('coverage-toggle').onchange=()=>renderObservers();$('observer-list').onclick=e=>{const button=e.target.closest('[data-observer]');if(button)showObserver(state.observers.find(o=>o.id===Number(button.dataset.observer)));};
 $('route-mode').onchange=changeRouteMode;
 $('manual-route-form').onsubmit=buildManualRoute;
+$('manual-demo').onclick=loadManualDemo;
+$('show-accuracy').onchange=showEvidenceAccuracy;
 $('add-manual-point').onclick=()=>addManualPoint().querySelector('[data-lat]').focus();
 addManualPoint();addManualPoint();
-$('route-form').onsubmit=buildRoute;$('subject-example').onchange=()=>{if($('subject-example').value){$('subject-id').value=$('subject-example').value;$('subject-type').value='entity_id';}};$('route-timeline').onclick=e=>{const b=e.target.closest('[data-anchor]');if(!b||!state.route)return;const o=state.route.anchors[Number(b.dataset.anchor)];state.maps['route-map'].setView([o.lat,o.lon],15);};$('locate-button').onclick=locateSubject;$('export-geojson').onclick=()=>{if(state.route)download(`route-${state.route.entity_id??'manual'}.geojson`,JSON.stringify(state.route.geojson,null,2),'application/geo+json');else toast('Сначала постройте маршрут.');};
+$('route-form').onsubmit=buildRoute;$('subject-example').onchange=()=>{if($('subject-example').value){$('subject-id').value=$('subject-example').value;$('subject-type').value='entity_id';}};$('route-timeline').onclick=e=>{const b=e.target.closest('[data-anchor]');if(!b||!state.route)return;const o=displayedRoute().anchors[Number(b.dataset.anchor)];state.maps['route-map'].setView([o.lat,o.lon],15);};$('locate-button').onclick=locateSubject;$('export-geojson').onclick=()=>{if(state.route)download(`route-${state.route.entity_id??'manual'}.geojson`,JSON.stringify(displayedRoute().geojson,null,2),'application/geo+json');else toast('Сначала постройте маршрут.');};
 $('evaluate-button').onclick=evaluateQuality;$('refresh-audit').onclick=refreshAudit;$('export-report').onclick=exportReport;$('compare-button').onclick=compare;
 for(const id of ['open-generator','generate-top'])$(id).onclick=openGenerator;$('close-generator').onclick=closeGenerator;$('drawer-overlay').onclick=closeGenerator;$('become-manager').onclick=()=>changeRole('manager');for(const id of ['gen-cameras','gen-car','gen-noise'])$(id).oninput=updateRanges;$('generator-form').onsubmit=runGenerator;$('cancel-generation').onclick=async()=>{try{await api('/simulation/cancel',{});toast('Отмена запрошена. Текущая модель сохранится.');}catch(e){toast(e.message,true);}};
 document.querySelectorAll('[data-scenario]').forEach(button=>button.onclick=()=>{state.scenario=button.dataset.scenario;document.querySelectorAll('[data-scenario]').forEach(b=>b.classList.toggle('active',b===button));});

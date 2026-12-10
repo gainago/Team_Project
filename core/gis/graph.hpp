@@ -16,6 +16,7 @@ struct Edge {
     double length{}, speed{};
     std::string name, road_class;
     std::vector<Point> geometry;
+    bool bidirectional{}, reversed{};
 };
 struct EdgePosition {
     uint64_t edge{};
