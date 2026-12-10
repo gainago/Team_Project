@@ -10,7 +10,10 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install Conan and CMake
-        run: python -m pip install 'conan>=2.9,<3' 'cmake>=3.25,<4'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpq-dev
+          python -m pip install 'conan>=2.9,<3' 'cmake>=3.25,<4'
       - uses: actions/cache@v4
         with:
           path: ~/.conan2
@@ -25,9 +28,9 @@ jobs:
       - name: Quality report unit tests
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
       - name: C++20 build and GoogleTest inside the release image
-        run: docker build -f deploy/Dockerfile -t trassa:test .
+        run: docker compose -f deploy/docker-compose.yml build
       - name: Start the application
-        run: docker run -d --name trassa -p 8080:8080 trassa:test
+        run: docker compose -f deploy/docker-compose.yml up -d
       - name: Wait for HTTP server
         run: |
           for i in $(seq 1 60); do
@@ -36,6 +39,8 @@ jobs:
           done
           exit 1
       - name: API and RBAC acceptance
+        env:
+          TRASSA_EXPECT_STORAGE: postgresql
         run: python3 scripts/smoke_api.py
       - name: Export quality report from the running model
         run: python3 evaluator/report.py --output .cache/evaluation
@@ -61,7 +66,7 @@ jobs:
           path: .cache/trassa-*.png
       - name: Server logs
         if: failure()
-        run: docker logs trassa
+        run: docker compose -f deploy/docker-compose.yml logs
       - name: Stop test service
         if: always()
-        run: docker rm -f trassa
+        run: docker compose -f deploy/docker-compose.yml down -v

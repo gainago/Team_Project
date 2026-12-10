@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """HTTP acceptance checks against a running local C++ server."""
-import json,time,urllib.request,http.cookiejar
-BASE='http://127.0.0.1:8080/api/v1'
+import json,os,time,urllib.request,http.cookiejar
+BASE=os.environ.get('TRASSA_BASE_URL','http://127.0.0.1:8080').rstrip('/')+'/api/v1'
 jar=http.cookiejar.CookieJar();client=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar));csrf=''
 def req(path,body=None,expected=200):
  data=None if body is None else json.dumps(body).encode();headers={'Content-Type':'application/json','X-CSRF-Token':csrf};r=urllib.request.Request(BASE+path,data=data,headers=headers)
@@ -18,9 +18,15 @@ for i in range(180):
  time.sleep(1)
 assert summary['ready'],'Simulation did not finish'
 print('Dataset:',summary['agents'],summary['observations'],summary['graph_edges'],flush=True)
-assert len(req('/map/edges')['features'])>0
+network=req('/map/edges')['features'];assert network
+coordinates=network[0]['geometry']['coordinates']
+manual={'reason':'Учебное тестирование','points':[
+ {'lat':coordinates[-1][1],'lon':coordinates[-1][0],'at':'2026-10-14T00:15:00+03:00'},
+ {'lat':coordinates[0][1],'lon':coordinates[0][0],'at':'2026-10-13T23:59:00+03:00'},
+]}
 assert len(req('/observers')['observers'])>0
 req('/subjects/examples',expected=403)
+req('/route/manual',manual,expected=403)
 query={'segment':{'area':'kashira'},'from':summary['from'],'to':summary['to']}
 started=time.monotonic();flow=req('/flow/count',query);print('Flow:',flow.get('people'),'elapsed',round(time.monotonic()-started,2),flush=True)
 assert 'suppressed' in flow
@@ -33,6 +39,29 @@ from urllib.parse import urlencode
 query=urlencode({'reason':'Учебное тестирование','from':summary['from'],'to':summary['to']})
 started=time.monotonic();route=req(f'/subject/{entity}/track?'+query);print('Route:',len(route['anchors']),'anchors; elapsed',round(time.monotonic()-started,2),flush=True)
 assert route['entity_id']==entity
+planned=req('/route/manual',manual)
+assert planned['mode']=='manual' and len(planned['anchors'])==2
+assert planned['anchors'][0]['ts_ms']<planned['anchors'][1]['ts_ms']
+assert planned['geojson']['features'][0]['properties']['inferred']
+req('/route/manual',dict(manual,reason=''),expected=400)
+req('/route/manual',dict(manual,points=[manual['points'][0]]*2),expected=400)
+req('/route/manual',dict(manual,points=[
+ manual['points'][0],{'lat':0,'lon':0,'at':'2026-10-14T00:30:00+03:00'},
+]),expected=422)
+assert any(entry['action']=='route.manual' for entry in req('/audit')['entries'])
 assert len(req('/audit')['entries'])>=2
 session=req('/login',{'role':'manager'});csrf=session['csrf'];req('/subjects/examples',expected=403)
-print('PASS: API, roles, audit, date validation, map, observers, count, HMM',flush=True)
+expected_storage=os.environ.get('TRASSA_EXPECT_STORAGE')
+if expected_storage:
+ assert summary['storage_mode']==expected_storage,summary['storage_mode']
+if summary['storage_mode']=='postgresql':
+ assert summary['storage_run_id']>0
+for source,filename in enumerate(('camera.sql','fuel.csv','airport.jsonl','store.jsonl','cell.jsonl','transit.csv'),1):
+ with client.open(f'{BASE}/export/raw?source={source}',timeout=30) as out:
+  assert out.status==200 and out.headers['Content-Disposition'].endswith(filename)
+  raw=out.read().decode()
+  if source in (3,4,5):
+   assert all(isinstance(json.loads(line),dict) for line in raw.splitlines())
+  else:
+   assert raw.splitlines(),filename
+print('PASS: API, roles, audit, date validation, map, observers, count, HMM, manual route and native exports',flush=True)
