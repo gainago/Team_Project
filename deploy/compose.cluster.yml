@@ -1,0 +1,517 @@
+name: trassa-infra
+services:
+  kafka-1:
+    image: apache/kafka:3.9.0
+    hostname: kafka-1
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_HEAP_OPTS: -Xmx768m -Xms512m
+    volumes:
+    - kafka-1:/var/lib/kafka/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
+        >/dev/null 2>&1
+      interval: 15s
+      timeout: 10s
+      retries: 20
+    restart: unless-stopped
+  scylla-1:
+    image: scylladb/scylla:6.2.3
+    hostname: scylla-1
+    command:
+    - --smp
+    - '1'
+    - --memory
+    - 1G
+    - --overprovisioned
+    - '1'
+    - --developer-mode
+    - '1'
+    - --seeds
+    - scylla-1
+    volumes:
+    - scylla-1:/var/lib/scylla
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - cqlsh -e 'DESCRIBE CLUSTER' >/dev/null 2>&1
+      interval: 20s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+  keeper-1:
+    image: clickhouse/clickhouse-keeper:25.3
+    hostname: keeper-1
+    volumes:
+    - ./configs/keeper-1.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+    - keeper-1:/var/lib/clickhouse
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - echo ruok | bash -c 'cat >/dev/tcp/127.0.0.1/9181'
+      interval: 15s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  kafka-2:
+    image: apache/kafka:3.9.0
+    hostname: kafka-2
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 2
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_HEAP_OPTS: -Xmx768m -Xms512m
+    volumes:
+    - kafka-2:/var/lib/kafka/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
+        >/dev/null 2>&1
+      interval: 15s
+      timeout: 10s
+      retries: 20
+    restart: unless-stopped
+  scylla-2:
+    image: scylladb/scylla:6.2.3
+    hostname: scylla-2
+    command:
+    - --smp
+    - '1'
+    - --memory
+    - 1G
+    - --overprovisioned
+    - '1'
+    - --developer-mode
+    - '1'
+    - --seeds
+    - scylla-1
+    volumes:
+    - scylla-2:/var/lib/scylla
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - cqlsh -e 'DESCRIBE CLUSTER' >/dev/null 2>&1
+      interval: 20s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+  keeper-2:
+    image: clickhouse/clickhouse-keeper:25.3
+    hostname: keeper-2
+    volumes:
+    - ./configs/keeper-2.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+    - keeper-2:/var/lib/clickhouse
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - echo ruok | bash -c 'cat >/dev/tcp/127.0.0.1/9181'
+      interval: 15s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  kafka-3:
+    image: apache/kafka:3.9.0
+    hostname: kafka-3
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 3
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_HEAP_OPTS: -Xmx768m -Xms512m
+    volumes:
+    - kafka-3:/var/lib/kafka/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
+        >/dev/null 2>&1
+      interval: 15s
+      timeout: 10s
+      retries: 20
+    restart: unless-stopped
+  scylla-3:
+    image: scylladb/scylla:6.2.3
+    hostname: scylla-3
+    command:
+    - --smp
+    - '1'
+    - --memory
+    - 1G
+    - --overprovisioned
+    - '1'
+    - --developer-mode
+    - '1'
+    - --seeds
+    - scylla-1
+    volumes:
+    - scylla-3:/var/lib/scylla
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - cqlsh -e 'DESCRIBE CLUSTER' >/dev/null 2>&1
+      interval: 20s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+  keeper-3:
+    image: clickhouse/clickhouse-keeper:25.3
+    hostname: keeper-3
+    volumes:
+    - ./configs/keeper-3.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+    - keeper-3:/var/lib/clickhouse
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - echo ruok | bash -c 'cat >/dev/tcp/127.0.0.1/9181'
+      interval: 15s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  ch-s1r1:
+    image: clickhouse/clickhouse-server:25.3
+    hostname: ch-s1r1
+    environment:
+      CLICKHOUSE_DB: trassa
+      CLICKHOUSE_USER: trassa
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '1'
+    volumes:
+    - ./configs/ch-s1r1.xml:/etc/clickhouse-server/config.d/trassa.xml:ro
+    - ch-s1r1:/var/lib/clickhouse
+    depends_on:
+      keeper-1:
+        condition: service_healthy
+      keeper-2:
+        condition: service_healthy
+      keeper-3:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - clickhouse-client --user trassa --password "$$CLICKHOUSE_PASSWORD" --query
+        "SELECT 1"
+      interval: 15s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  ch-s1r2:
+    image: clickhouse/clickhouse-server:25.3
+    hostname: ch-s1r2
+    environment:
+      CLICKHOUSE_DB: trassa
+      CLICKHOUSE_USER: trassa
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '1'
+    volumes:
+    - ./configs/ch-s1r2.xml:/etc/clickhouse-server/config.d/trassa.xml:ro
+    - ch-s1r2:/var/lib/clickhouse
+    depends_on:
+      keeper-1:
+        condition: service_healthy
+      keeper-2:
+        condition: service_healthy
+      keeper-3:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - clickhouse-client --user trassa --password "$$CLICKHOUSE_PASSWORD" --query
+        "SELECT 1"
+      interval: 15s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  ch-s2r1:
+    image: clickhouse/clickhouse-server:25.3
+    hostname: ch-s2r1
+    environment:
+      CLICKHOUSE_DB: trassa
+      CLICKHOUSE_USER: trassa
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '1'
+    volumes:
+    - ./configs/ch-s2r1.xml:/etc/clickhouse-server/config.d/trassa.xml:ro
+    - ch-s2r1:/var/lib/clickhouse
+    depends_on:
+      keeper-1:
+        condition: service_healthy
+      keeper-2:
+        condition: service_healthy
+      keeper-3:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - clickhouse-client --user trassa --password "$$CLICKHOUSE_PASSWORD" --query
+        "SELECT 1"
+      interval: 15s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  ch-s2r2:
+    image: clickhouse/clickhouse-server:25.3
+    hostname: ch-s2r2
+    environment:
+      CLICKHOUSE_DB: trassa
+      CLICKHOUSE_USER: trassa
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '1'
+    volumes:
+    - ./configs/ch-s2r2.xml:/etc/clickhouse-server/config.d/trassa.xml:ro
+    - ch-s2r2:/var/lib/clickhouse
+    depends_on:
+      keeper-1:
+        condition: service_healthy
+      keeper-2:
+        condition: service_healthy
+      keeper-3:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - clickhouse-client --user trassa --password "$$CLICKHOUSE_PASSWORD" --query
+        "SELECT 1"
+      interval: 15s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  pg-primary:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: trassa
+      POSTGRES_USER: trassa
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      PG_REPLICATION_PASSWORD: ${PG_REPLICATION_PASSWORD:?Set PG_REPLICATION_PASSWORD}
+    command:
+    - postgres
+    - -c
+    - wal_level=replica
+    - -c
+    - max_wal_senders=10
+    - -c
+    - max_replication_slots=10
+    volumes:
+    - pg-primary:/var/lib/postgresql/data
+    - ../db/migrations/postgres:/docker-entrypoint-initdb.d/schema:ro
+    - ./configs/init-primary.sh:/docker-entrypoint-initdb.d/001-primary.sh:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U trassa -d trassa
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  pg-replica:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: trassa
+      POSTGRES_USER: trassa
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGPASSWORD: ${PG_REPLICATION_PASSWORD}
+    entrypoint:
+    - bash
+    - /opt/start-replica.sh
+    volumes:
+    - pg-replica:/var/lib/postgresql/data
+    - ./configs/start-replica.sh:/opt/start-replica.sh:ro
+    depends_on:
+      pg-primary:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U trassa -d trassa
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  vendor-cam-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: vendor_cam
+      POSTGRES_USER: vendor
+      POSTGRES_PASSWORD: ${VENDOR_PASSWORD:?Set VENDOR_PASSWORD}
+    volumes:
+    - vendor-cam:/var/lib/postgresql/data
+    - ./configs/vendor.sql:/docker-entrypoint-initdb.d/001-vendor.sql:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U vendor -d vendor_cam
+      interval: 10s
+      timeout: 5s
+      retries: 20
+  redis:
+    image: redis:7.4-alpine
+    command:
+    - redis-server
+    - --appendonly
+    - 'yes'
+    volumes:
+    - redis:/data
+    healthcheck:
+      test:
+      - CMD
+      - redis-cli
+      - ping
+      interval: 10s
+      timeout: 3s
+      retries: 10
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command:
+    - server
+    - /data{1...4}
+    - --console-address
+    - :9001
+    environment:
+      MINIO_ROOT_USER: trassa
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+    ports:
+    - 127.0.0.1:9001:9001
+    volumes:
+    - minio-1:/data1
+    - minio-2:/data2
+    - minio-3:/data3
+    - minio-4:/data4
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - -f
+      - http://localhost:9000/minio/health/live
+      interval: 15s
+      timeout: 5s
+      retries: 20
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    volumes:
+    - ./configs/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    - prometheus:/prometheus
+    ports:
+    - 127.0.0.1:9090:9090
+  grafana:
+    image: grafana/grafana:11.6.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
+    ports:
+    - 127.0.0.1:3000:3000
+    volumes:
+    - grafana:/var/lib/grafana
+    - ./configs/grafana-datasource.yml:/etc/grafana/provisioning/datasources/trassa.yml:ro
+  kafka-init:
+    image: apache/kafka:3.9.0
+    entrypoint:
+    - bash
+    - /init-topics.sh
+    volumes:
+    - ./configs/init-topics.sh:/init-topics.sh:ro
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    restart: 'no'
+  scylla-init:
+    image: scylladb/scylla:6.2.3
+    entrypoint:
+    - cqlsh
+    - scylla-1
+    - -f
+    - /schema.cql
+    volumes:
+    - ../db/migrations/scylla/001_schema.cql:/schema.cql:ro
+    depends_on:
+      scylla-1:
+        condition: service_healthy
+      scylla-2:
+        condition: service_healthy
+      scylla-3:
+        condition: service_healthy
+    restart: 'no'
+  clickhouse-init:
+    image: clickhouse/clickhouse-server:25.3
+    entrypoint:
+    - bash
+    - -ec
+    - clickhouse-client --host ch-s1r1 --user trassa --password "$$CLICKHOUSE_PASSWORD"
+      --multiquery < /schema.sql
+    environment:
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+    volumes:
+    - ../db/migrations/clickhouse/001_schema.sql:/schema.sql:ro
+    depends_on:
+      ch-s1r1:
+        condition: service_healthy
+      ch-s1r2:
+        condition: service_healthy
+      ch-s2r1:
+        condition: service_healthy
+      ch-s2r2:
+        condition: service_healthy
+    restart: 'no'
+volumes:
+  kafka-1: {}
+  scylla-1: {}
+  keeper-1: {}
+  kafka-2: {}
+  scylla-2: {}
+  keeper-2: {}
+  kafka-3: {}
+  scylla-3: {}
+  keeper-3: {}
+  ch-s1r1: {}
+  ch-s1r2: {}
+  ch-s2r1: {}
+  ch-s2r2: {}
+  pg-primary: {}
+  pg-replica: {}
+  vendor-cam: {}
+  redis: {}
+  minio-1: {}
+  minio-2: {}
+  minio-3: {}
+  minio-4: {}
+  prometheus: {}
+  grafana: {}

@@ -1,0 +1,14 @@
+name: trassa
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      TRASSA_DEMO_AUTH: ${TRASSA_DEMO_AUTH:-true}
+      TRASSA_HMAC_KEY: ${TRASSA_HMAC_KEY:-}
+    volumes: ["app-runtime:/app/.runtime"]
+    restart: unless-stopped
+volumes:
+  app-runtime:

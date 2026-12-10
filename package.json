@@ -1,0 +1,13 @@
+{
+  "name": "trassa-gui-qa",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:ui": "node scripts/browser_smoke.mjs",
+    "check:js": "node --check gateway/static/js/app.js && node --check gateway/static/js/icons.js",
+    "test:ui:runner": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

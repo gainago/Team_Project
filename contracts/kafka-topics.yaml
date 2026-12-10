@@ -1,0 +1,16 @@
+broker:
+  mode: kraft
+  min_insync_replicas: 2
+producer:
+  acks: all
+  enable_idempotence: true
+consumer:
+  enable_auto_commit: false
+  auto_offset_reset: earliest
+topics:
+  raw.cell: {key: imsi_hash, partitions: 6, replication_factor: 3}
+  raw.files: {key: object_key, partitions: 3, replication_factor: 3}
+  obs.unified: {key: ext_id, partitions: 12, replication_factor: 3}
+  obs.enriched: {key: entity_id, partitions: 12, replication_factor: 3}
+  obs.rejected: {key: source_id, partitions: 3, replication_factor: 3}
+  id.links: {key: ext_id, partitions: 6, replication_factor: 3, cleanup_policy: compact}

@@ -1,0 +1,176 @@
+#include "common/types.hpp"
+#include "flow.hpp"
+#include "gis/graph.hpp"
+#include "integration/linker.hpp"
+#include "integration/mapping.hpp"
+#include "route.hpp"
+#include "sim/simulator.hpp"
+#include <filesystem>
+#include <gtest/gtest.h>
+using namespace trassa;
+class NetworkTest : public testing::Test {
+  protected:
+    RoadGraph graph;
+    std::string file;
+    void SetUp() override {
+        file = "/tmp/trassa-test-network.json";
+        Json nodes = Json::array(), edges = Json::array();
+        for (int y = 0; y < 4; ++y)
+            for (int x = 0; x < 4; ++x)
+                nodes.push_back(
+                    {{"node_id", y * 4 + x}, {"lat", 55.60 + y * .002}, {"lon", 37.69 + x * .003}});
+        for (int i = 0; i < 16; ++i) {
+            if (i % 4 < 3)
+                edges.push_back({{"src", i},
+                                 {"dst", i + 1},
+                                 {"maxspeed_kmh", 50},
+                                 {"name", "Каширское шоссе"},
+                                 {"road_class", "primary"},
+                                 {"oneway", false}});
+            if (i < 12)
+                edges.push_back({{"src", i},
+                                 {"dst", i + 4},
+                                 {"maxspeed_kmh", 50},
+                                 {"name", "Городская улица"},
+                                 {"road_class", "residential"},
+                                 {"oneway", false}});
+        }
+        std::ofstream(file) << Json{{"nodes", nodes}, {"edges", edges}};
+        graph.load(file);
+    }
+};
+TEST(Time, TimezoneNormalization) {
+    EXPECT_EQ(parse_time("2026-10-13T08:00:00+03:00"), parse_time("2026-10-13T05:00:00Z"));
+    EXPECT_EQ(iso_time(parse_time("2026-10-13T05:00:00Z")), "2026-10-13T05:00:00Z");
+    EXPECT_THROW(parse_time("bad"), std::invalid_argument);
+}
+TEST(Identity, HmacNotPlaintext) {
+    auto a = pseudonym("SYN-123", "test-key");
+    EXPECT_EQ(a.size(), 64);
+    EXPECT_EQ(a, pseudonym("SYN-123", "test-key"));
+    EXPECT_NE(a, pseudonym("SYN-123", "different"));
+}
+TEST(Statistics, ChapmanKnownPopulation) {
+    auto c = chapman(49, 39, 19);
+    EXPECT_DOUBLE_EQ(c.estimate, 99);
+    EXPECT_GT(c.variance, 0);
+    EXPECT_THROW(chapman(2, 3, 4), std::invalid_argument);
+}
+TEST(Config, RejectInvalidSizes) {
+    EXPECT_THROW(parse_config({{"agents", 0}}), std::invalid_argument);
+    EXPECT_THROW(parse_config({{"days", 8}}), std::invalid_argument);
+    EXPECT_THROW(parse_config({{"scenario", "unknown"}}), std::invalid_argument);
+}
+TEST_F(NetworkTest, DirectedRouteConnectsEveryEdge) {
+    auto ids = graph.path(0, 15);
+    ASSERT_FALSE(ids.empty());
+    EXPECT_EQ(graph.edges[ids.front()].src, 0);
+    EXPECT_EQ(graph.edges[ids.back()].dst, 15);
+    for (size_t i = 1; i < ids.size(); ++i)
+        EXPECT_EQ(graph.edges[ids[i - 1]].dst, graph.edges[ids[i]].src);
+    EXPECT_GT(graph.path_length(ids), 1000);
+}
+TEST_F(NetworkTest, SpatialIndexFindsKnownRoad) {
+    auto p = graph.nodes[0].point;
+    auto matches = graph.nearest_edges(p, 50);
+    ASSERT_FALSE(matches.empty());
+    EXPECT_NEAR(matches.front().second, 0, .01);
+    EXPECT_EQ(h3_cell(p, 9), h3_cell(p, 9));
+    EXPECT_NE(h3_cell(p, 9), h3_cell(p, 7));
+}
+TEST_F(NetworkTest, NativeFormatsNormalizeSameTime) {
+    MappingEngine m(std::string(TRASSA_SOURCE_DIR) + "/config/mappings.json", "test");
+    Agent a;
+    a.entity = 1;
+    for (auto &v : a.ids)
+        v = "SYN-ID";
+    std::mt19937_64 rng(42);
+    auto observers = place_observers(graph, 5, rng, .9);
+    for (auto &s : observers) {
+        s.skew_s = 0;
+        s.error_rate = 0;
+        int64_t t = parse_time("2026-10-13T08:00:00+03:00");
+        auto raw = m.native_record(a, s, t, rng);
+        auto o = m.apply(raw, s, "1");
+        EXPECT_EQ(o.ts_ms, t) << s.type;
+        EXPECT_EQ(o.ext_id, pseudonym("SYN-ID", "test"));
+        EXPECT_EQ(o.obs_id, m.apply(raw, s, "1").obs_id);
+    }
+}
+TEST_F(NetworkTest, SeedReproducesObservationsAndTruth) {
+    MappingEngine m(std::string(TRASSA_SOURCE_DIR) + "/config/mappings.json", "test");
+    SimConfig c;
+    c.agents = 50;
+    c.days = 1;
+    c.cameras = 5;
+    auto a = simulate(graph, m, c, "test", [](auto, auto) {});
+    auto b = simulate(graph, m, c, "test", [](auto, auto) {});
+    ASSERT_FALSE(a->observations.empty());
+    EXPECT_EQ(a->fingerprint, b->fingerprint);
+    EXPECT_EQ(a->truth.size(), b->truth.size());
+    ASSERT_EQ(a->observations.size(), b->observations.size());
+    for (size_t i = 0; i < a->observations.size(); ++i)
+        EXPECT_EQ(observation_json(a->observations[i]), observation_json(b->observations[i]));
+}
+TEST_F(NetworkTest, SmallGroupsAreSuppressed) {
+    Dataset d;
+    d.start = parse_time("2026-10-13");
+    d.end = d.start + 86400000;
+    auto r = count_flow(d, graph, {{"segment", {{"area", "all"}}}});
+    EXPECT_TRUE(r["suppressed"]);
+    EXPECT_TRUE(r["people"].is_null());
+    EXPECT_TRUE(r["by_hour"].empty());
+}
+TEST_F(NetworkTest, InferenceDoesNotReadTruth) {
+    MappingEngine m(std::string(TRASSA_SOURCE_DIR) + "/config/mappings.json", "test");
+    SimConfig c;
+    c.agents = 50;
+    c.days = 1;
+    c.cameras = 5;
+    auto d = simulate(graph, m, c, "test", [](auto, auto) {});
+    auto query = Json{{"segment", {{"area", "all"}}}};
+    auto first = count_flow(*d, graph, query);
+    d->truth.clear();
+    auto second = count_flow(*d, graph, query);
+    EXPECT_EQ(first["people"], second["people"]);
+    auto route = reconstruct(*d, graph, 100001, d->start, d->end);
+    EXPECT_TRUE(route.contains("geojson"));
+}
+TEST_F(NetworkTest, SpatialPolygonResolvesRoads) {
+    auto ids = graph.resolve({{"geometry",
+                               {{"type", "Polygon"},
+                                {"coordinates", Json::array({Json::array({{37.689, 55.599},
+                                                                          {37.701, 55.599},
+                                                                          {37.701, 55.609},
+                                                                          {37.689, 55.609},
+                                                                          {37.689, 55.599}})})}}}});
+    EXPECT_GT(ids.size(), 0);
+}
+
+TEST(Identity, UnionFindRequiresConfidentLinks) {
+    UnionFind links;
+    links.link(1, 2, .7);
+    EXPECT_NE(links.find(1), links.find(2));
+    links.link(1, 2, .9);
+    links.link(2, 3, .95);
+    EXPECT_EQ(links.find(1), links.find(3));
+}
+
+TEST(Time, CalendarAndMilliseconds) {
+    EXPECT_THROW(parse_time("2026-02-31T01:00:00Z"), std::invalid_argument);
+    EXPECT_THROW(parse_time("2026-10-13T01:00:00+15:00"), std::invalid_argument);
+    EXPECT_EQ(parse_time("2026-10-13T00:00:00.123Z") - parse_time("2026-10-13T00:00:00Z"), 123);
+}
+TEST_F(NetworkTest, TripsNeverOverlapInTime) {
+    MappingEngine m(std::string(TRASSA_SOURCE_DIR) + "/config/mappings.json", "test");
+    SimConfig c;
+    c.agents = 50;
+    c.days = 2;
+    c.cameras = 5;
+    auto d = simulate(graph, m, c, "test", [](auto, auto) {});
+    std::map<uint64_t, int64_t> last;
+    for (const auto &t : d->truth) {
+        EXPECT_GE(t.enter, last[t.agent]);
+        last[t.agent] = t.exit;
+    }
+}
