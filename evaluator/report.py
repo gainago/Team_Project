@@ -3,6 +3,7 @@
 
 import argparse
 import csv
+from datetime import datetime, timedelta, timezone
 import html
 import http.cookiejar
 import io
@@ -12,7 +13,6 @@ import os
 from pathlib import Path
 import sys
 import time
-from datetime import datetime, timezone
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,6 +27,7 @@ METRICS = (
     ("position_mean_m", "Средняя ошибка положения, м", "—", None, None),
 )
 AREAS = {"m4": "М-4 «Дон»", "kashira": "Каширское шоссе", "vidnoe": "Видное"}
+MOSCOW = timezone(timedelta(hours=3))
 SUMMARY_FIELDS = (
     "config", "fingerprint", "from", "to", "agents", "observations", "observers",
     "graph_nodes", "graph_edges", "generation_s", "storage_mode",
@@ -50,6 +51,21 @@ def assessment(value, threshold, direction):
     return "выполнен" if passed else "не выполнен"
 
 
+def moscow_timestamp(value):
+    try:
+        timestamp = datetime.fromisoformat(value)
+        if timestamp.utcoffset() is not None:
+            return timestamp.astimezone(MOSCOW)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise ReportError("Некорректная дата или часовой пояс в отчёте")
+
+
+def validate_interval(record, start, end):
+    if moscow_timestamp(record.get(start)) >= moscow_timestamp(record.get(end)):
+        raise ReportError(f"Некорректный интервал {start}…{end}")
+
+
 def validate_run(run):
     if not isinstance(run, dict):
         raise ReportError("Прогон должен быть объектом JSON")
@@ -59,6 +75,14 @@ def validate_run(run):
     fingerprint = summary.get("fingerprint")
     if not isinstance(fingerprint, str) or not fingerprint or quality.get("fingerprint") != fingerprint:
         raise ReportError("Отчёт качества и сводка относятся к разным моделям")
+    if "test_to" in quality:
+        validate_interval(quality, "test_from", "test_to")
+    unavailable = quality.get("unavailable_areas", [])
+    if not isinstance(unavailable, list) or not all(
+        isinstance(item, dict) and isinstance(item.get("area"), str) and isinstance(item.get("reason"), str)
+        for item in unavailable
+    ):
+        raise ReportError("Некорректные данные о недоступных участках")
     config = summary.get("config")
     if not isinstance(config, dict):
         raise ReportError("В сводке отсутствует конфигурация")
@@ -84,6 +108,8 @@ def validate_run(run):
         hour = sample.get("hour")
         if not isinstance(hour, int) or isinstance(hour, bool) or not 0 <= hour < 24:
             raise ReportError("Некорректный час в samples")
+        if "from" in sample or "to" in sample:
+            validate_interval(sample, "from", "to")
         for key in ("truth", "estimate"):
             if not number(sample.get(key)) or sample[key] < 0:
                 raise ReportError(f"Некорректное значение samples.{key}")
@@ -182,6 +208,14 @@ def text_value(value, percent=False):
     return f"{value:,.1f}" if isinstance(value, float) else str(value)
 
 
+def sample_label(sample):
+    area = AREAS.get(sample["area"], sample["area"])
+    if "from" in sample:
+        start, end = moscow_timestamp(sample["from"]), moscow_timestamp(sample["to"])
+        return f"{area} · {start:%d.%m.%Y %H:%M}–{end:%H:%M}"
+    return f'{area} · {sample["hour"]:02d}:00'
+
+
 def html_report(runs, generated_at):
     esc = lambda value: html.escape(str(value), quote=True)
     sections = []
@@ -197,20 +231,32 @@ def html_report(runs, generated_at):
         rows, bars = [], []
         peak = max((max(s["truth"], s["estimate"]) for s in quality["samples"]), default=1) or 1
         for sample in quality["samples"]:
-            label = f'{AREAS.get(sample["area"], sample["area"])} · {sample["hour"]:02d}:00'
+            label = sample_label(sample)
             error = sample.get("error") if sample["truth"] else None
             rows.append(f'<tr><th scope="row">{esc(label)}</th><td>{text_value(sample["truth"])}</td><td>{text_value(sample["estimate"])}</td><td>{sample["ci90"][0]} – {sample["ci90"][1]}</td><td>{text_value(error, True)}</td><td>{"Да" if sample["covered"] else "Нет"}</td></tr>')
             bars.append(f'<div class="bar-row"><span>{esc(label)}</span><div aria-hidden="true"><i class="truth" style="width:{sample["truth"] / peak * 100:.2f}%"></i><i class="estimate" style="width:{sample["estimate"] / peak * 100:.2f}%"></i></div></div>')
+        if "test_to" in quality:
+            start = moscow_timestamp(quality["test_from"])
+            end = moscow_timestamp(quality["test_to"])
+            period = f"Период оценки с {start:%d.%m.%Y %H:%M} до {end:%d.%m.%Y %H:%M} МСК."
+        else:
+            period = f'Окна относятся к первым суткам оценки с {quality.get("test_from", "—")}.'
+        warnings = "".join(
+            f'<li>{esc(AREAS.get(item["area"], item["area"]))} — {esc(item["reason"])}</li>'
+            for item in quality.get("unavailable_areas", [])
+        )
+        warning_list = f"<p>Участки без оценки</p><ul>{warnings}</ul>" if warnings else ""
         sections.append(f'''<section>
 <h2>Прогон {index} · K = {config["cameras"]}</h2>
 <p>{esc(json.dumps(config, ensure_ascii=False, sort_keys=True))}</p>
 <p>Отпечаток модели: <code>{esc(summary["fingerprint"])}</code> · наблюдений: {esc(summary.get("observations", "—"))} · хранение: {esc(summary.get("storage_mode", "—"))}</p>
-<p>Разбиение по API: {esc(quality.get("split", "—"))}. Начало оценки: {esc(quality.get("test_from", "—"))}.
+<p>{esc(quality.get("split", "—"))}. {esc(period)}
 Маршрутов: {esc(quality.get("route_samples", "—"))}; непустых окон потока: {esc(quality.get("flow_samples", "—"))}.</p>
+{warning_list}
 <div class="scroll"><table><caption>Метрики и пороги</caption><thead><tr><th>Метрика</th><th>Значение</th><th>Порог</th><th>Результат</th></tr></thead><tbody>{''.join(metrics)}</tbody></table></div>
 <h3>Эталон и оценка потока</h3><p><span class="legend truth"></span> Эталон <span class="legend estimate"></span> Оценка</p>
 {''.join(bars) or '<p>Нет контрольных окон.</p>'}
-<div class="scroll"><table><caption>Контрольные окна · время МСК</caption><thead><tr><th>Участок и час</th><th>Эталон</th><th>Оценка</th><th>90% интервал</th><th>Ошибка</th><th>Попадание</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
+<div class="scroll"><table><caption>Контрольные окна · время МСК</caption><thead><tr><th>Участок и время</th><th>Эталон</th><th>Оценка</th><th>90% интервал</th><th>Ошибка</th><th>Попадание</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
 <p>{esc(quality.get("disclaimer", ""))}</p>
 </section>''')
     comparison = []
@@ -230,7 +276,7 @@ def html_report(runs, generated_at):
 <div class="intro"><p>Создано: {esc(generated_at)}. Только синтетические данные. Метрики взяты из изолированного эталона серверного evaluator.</p>
 <p>Нулевой эталон исключается из MAPE; отсутствующая метрика не означает выполнение порога. Число камер K — параметр конфигурации, фактически размещённых камер может быть меньше.</p>
 <p>Сравнивайте K при одинаковых остальных параметрах, данных, версии алгоритмов и ключе HMAC. Каждая строка — отдельный прогон, усреднение не применяется.</p>
-<p>В текущей реализации сервера контрольные окна потока и маршруты оцениваются за первые тестовые сутки. Подпись API «5–7» сама по себе не подтверждает проверку всех трёх суток. Этот отчёт не проверяет нагрузку и отказоустойчивость.</p></div>
+</div>
 <div class="scroll"><table><caption>Сравнение прогонов</caption><thead><tr><th>K</th><th>Seed</th><th>Агенты</th><th>Сутки</th><th>Рёбра</th><th>Связка ID</th><th>MAPE</th><th>Покрытие CI</th></tr></thead><tbody>{''.join(comparison)}</tbody></table></div>
 {''.join(sections)}</main></html>'''
 
@@ -242,7 +288,7 @@ def write_reports(runs, directory):
         validate_run(run)
     generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     metric_rows = [["run", "fingerprint", "cameras", "seed", "agents", "days", "metric", "value", "target", "result"]]
-    sample_rows = [["run", "fingerprint", "cameras", "seed", "test_from", "area", "hour_msk", "truth", "estimate", "ci90_low", "ci90_high", "relative_error", "covered"]]
+    sample_rows = [["run", "fingerprint", "cameras", "seed", "test_from", "area", "hour_msk", "truth", "estimate", "ci90_low", "ci90_high", "relative_error", "covered", "window_from", "window_to"]]
     for index, run in enumerate(runs, 1):
         summary, quality = run["summary"], run["quality"]
         config = summary["config"]
@@ -250,7 +296,12 @@ def write_reports(runs, directory):
             value = quality["metrics"].get(key)
             metric_rows.append([index, summary["fingerprint"], config["cameras"], config["seed"], config["agents"], config["days"], key, value, target, assessment(value, threshold, direction)])
         for sample in quality["samples"]:
-            sample_rows.append([index, summary["fingerprint"], config["cameras"], config["seed"], quality.get("test_from", ""), sample["area"], sample["hour"], sample["truth"], sample["estimate"], *sample["ci90"], sample.get("error") if sample["truth"] else None, sample["covered"]])
+            sample_rows.append([
+                index, summary["fingerprint"], config["cameras"], config["seed"],
+                quality.get("test_from", ""), sample["area"], sample["hour"], sample["truth"],
+                sample["estimate"], *sample["ci90"], sample.get("error") if sample["truth"] else None,
+                sample["covered"], sample.get("from"), sample.get("to"),
+            ])
     contents = {
         "report.json": json.dumps({"schema_version": 1, "generated_at": generated_at, "runs": runs}, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
         "metrics.csv": csv_text(metric_rows),

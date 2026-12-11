@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
 test('flows, maps, role restrictions, route reconstruction and observer search',async({page})=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('/');await expect(page.locator('#metric-observations')).not.toHaveText('—',{timeout:120000});
@@ -44,6 +45,33 @@ test('responsive layout and keyboard-accessible help',async({page})=>{
   await page.screenshot({path:'.cache/trassa-mobile.png',fullPage:true});
   await page.locator('#open-help').click();await expect(page.locator('#help-dialog')).toBeVisible();await page.keyboard.press('Escape');await expect(page.locator('#help-dialog')).toBeHidden();
   await page.locator('#generate-top').click();await expect(page.locator('#generator')).toBeVisible();await page.screenshot({path:'.cache/trassa-generator.png',fullPage:true});await page.keyboard.press('Escape');
+});
+test('quality filters control windows by date and exports the full period',async({page})=>{
+  await page.goto('/#quality');
+  await expect(page.locator('#metric-observations')).not.toHaveText('—',{timeout:120000});
+  await page.selectOption('#role','manager');
+  await expect(page.locator('#quality-content')).toBeVisible();
+  const response=page.waitForResponse(r=>r.url().endsWith('/api/v1/quality/report')&&r.ok());
+  await page.locator('#evaluate-button').click();
+  const report=await (await response).json();
+  const dates=[...new Set(report.samples.map(sample=>sample.from.slice(0,10)))].sort();
+  const date=dates.at(-1);
+  const samples=report.samples.filter(sample=>sample.from.startsWith(date));
+  const select=page.getByLabel('Дата · МСК');
+  await expect(select.locator('option')).toHaveCount(dates.length);
+  await select.selectOption(date);
+  await expect(page.locator('#quality-table tr')).toHaveCount(samples.length);
+  await expect(page.locator('#quality-table tr').first().locator('td').nth(1)).toHaveText('08:00–09:00');
+  await expect(page.locator('#quality-table tr').first().locator('td').nth(2)).toHaveText(
+    new Intl.NumberFormat('ru-RU').format(samples[0].truth)
+  );
+  const download=page.waitForEvent('download');
+  await page.locator('#export-report').click();
+  const csv=await readFile(await (await download).path(),'utf8');
+  expect(csv.trim().split('\n')).toHaveLength(report.samples.length+1);
+  for(const sample of report.samples){
+    expect(csv).toContain(`"${sample.from}";"${sample.to}"`);
+  }
 });
 test('evidence demo ranks routes and shows movement and rejected observations',async({page})=>{
   await page.goto('/');
