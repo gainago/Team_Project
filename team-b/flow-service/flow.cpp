@@ -1,6 +1,5 @@
 #include "flow.hpp"
 #include "route.hpp"
-#include <numeric>
 namespace trassa {
 Chapman chapman(size_t a, size_t b, size_t m) {
     if (m > std::min(a, b))
@@ -170,106 +169,142 @@ Json compare_flow(const Dataset &d, const RoadGraph &g, const Json &q) {
     return {{"results", out}};
 }
 Json evaluate(const Dataset &d, const RoadGraph &g) {
-    const int64_t test_start = d.config.days >= 5 ? d.start + 4LL * 86400000 : d.start;
-    Json samples = Json::array();
+    constexpr int64_t hour_ms = 3600000, day_ms = 24 * hour_ms;
+    const int64_t test_start = d.config.days >= 5 ? d.start + 4 * day_ms : d.start;
+    struct FlowWindow {
+        int hour;
+        int64_t from, to;
+        std::unordered_set<uint64_t> agents;
+    };
+    Json samples = Json::array(), unavailable_areas = Json::array();
     double mape = 0;
     size_t covered = 0, valid = 0;
-    for (const auto &area : std::vector<std::string>{"m4", "kashira", "vidnoe"})
-        for (int h : {8, 13, 18}) {
-            int64_t from = test_start + h * 3600000LL, to = std::min(from + 3600000, d.end);
-            if (from >= to)
-                continue;
-            Json q = {
-                {"segment", {{"area", area}}}, {"from", iso_time(from)}, {"to", iso_time(to)}};
-            try {
-                auto result = count_flow(d, g, q, false);
-                auto edges = g.resolve(q["segment"]);
-                std::unordered_set<uint64_t> es(edges.begin(), edges.end()), truth;
-                for (const auto &t : d.truth)
-                    if (t.enter < to && t.exit >= from && es.contains(t.edge))
-                        truth.insert(t.agent);
-                double error =
-                    truth.empty()
-                        ? 0
-                        : std::abs(result["people"].get<double>() - truth.size()) / truth.size();
-                bool hit = result["ci90"][0].get<double>() <= truth.size() &&
-                           result["ci90"][1].get<double>() >= truth.size();
-                if (!truth.empty()) {
-                    mape += error;
-                    valid++;
-                    if (hit)
-                        covered++;
-                }
-                samples.push_back({{"area", area},
-                                   {"hour", h},
-                                   {"truth", truth.size()},
-                                   {"estimate", result["people"]},
-                                   {"ci90", result["ci90"]},
-                                   {"error", error},
-                                   {"covered", hit}});
-            } catch (const std::exception &) {
+    for (const auto *area : {"m4", "kashira", "vidnoe"}) {
+        std::vector<uint64_t> edges;
+        try {
+            edges = g.resolve({{"area", area}});
+        } catch (const std::invalid_argument &e) {
+            unavailable_areas.push_back({{"area", area}, {"reason", e.what()}});
+            continue;
+        }
+        std::vector<FlowWindow> windows;
+        for (int64_t day = test_start; day < d.end; day += day_ms)
+            for (int hour : {8, 13, 18}) {
+                const int64_t from = day + hour * hour_ms;
+                if (from < d.end)
+                    windows.push_back({hour, from, std::min(from + hour_ms, d.end), {}});
             }
+        const std::unordered_set<uint64_t> edge_set(edges.begin(), edges.end());
+        for (const auto &trace : d.truth) {
+            if (!edge_set.contains(trace.edge))
+                continue;
+            for (auto &window : windows)
+                if (trace.enter < window.to && trace.exit > window.from)
+                    window.agents.insert(trace.agent);
         }
-    double common_len = 0, true_len = 0, position_sum = 0;
-    size_t position_n = 0, route_n = 0;
-    std::vector<double> position_errors;
-    for (const auto &a : d.agents) {
-        if (route_n >= 24)
-            break;
-        auto it = d.by_entity.find(a.entity);
-        if (it == d.by_entity.end())
-            continue;
-        auto route =
-            reconstruct(d, g, a.entity, test_start, std::min(test_start + 86400000, d.end));
-        std::unordered_set<uint64_t> found;
-        for (auto e : route.value("edge_ids", std::vector<uint64_t>{}))
-            found.insert(e);
-        std::unordered_set<uint64_t> truth;
-        for (const auto &t : d.truth)
-            if (t.agent == a.entity && t.enter >= test_start && t.enter < test_start + 86400000)
-                truth.insert(t.edge);
-        if (truth.empty())
-            continue;
-        for (auto e : truth) {
-            true_len += g.edges[e].length;
-            if (found.contains(e))
-                common_len += g.edges[e].length;
-        }
-        ++route_n;
-        int64_t at = test_start + 9LL * 3600000;
-        auto loc = locate(d, g, a.entity, at);
-        const Trace *nearest = nullptr;
-        for (const auto &t : d.truth)
-            if (t.agent == a.entity && t.enter <= at && (!nearest || t.enter > nearest->enter))
-                nearest = &t;
-        if (nearest && !loc["zones"].empty()) {
-            Point guess{loc["zones"][0]["lat"], loc["zones"][0]["lon"]};
-            double error = meters(guess, g.nodes[g.edges[nearest->edge].dst].point);
-            position_sum += error;
-            position_errors.push_back(error);
-            position_n++;
+        for (const auto &window : windows) {
+            const auto from = iso_time(window.from), to = iso_time(window.to);
+            const auto result = count_flow(
+                d, g, {{"segment", {{"edge_ids", edges}}}, {"from", from}, {"to", to}}, false);
+            const size_t truth = window.agents.size();
+            const auto &ci90 = result["ci90"];
+            const bool hit = ci90[0].get<double>() <= truth && ci90[1].get<double>() >= truth;
+            Json error = nullptr;
+            if (truth) {
+                const double relative = std::abs(result["people"].get<double>() - truth) / truth;
+                error = relative;
+                mape += relative;
+                ++valid;
+                covered += hit;
+            }
+            samples.push_back({{"area", area},
+                               {"hour", window.hour},
+                               {"from", from},
+                               {"to", to},
+                               {"truth", truth},
+                               {"estimate", result["people"]},
+                               {"ci90", ci90},
+                               {"error", error},
+                               {"covered", hit}});
         }
     }
+
+    std::unordered_map<uint64_t, std::vector<const Trace *>> truth_by_agent;
+    for (const auto &trace : d.truth)
+        if (d.by_entity.contains(trace.agent))
+            truth_by_agent[trace.agent].push_back(&trace);
+
+    double common_len = 0, true_len = 0, position_sum = 0;
+    size_t route_n = 0;
+    std::vector<double> position_errors;
+    for (int64_t day = test_start; day < d.end; day += day_ms) {
+        const int64_t day_end = std::min(day + day_ms, d.end), at = day + 9 * hour_ms;
+        size_t daily_routes = 0;
+        for (const auto &agent : d.agents) {
+            if (daily_routes == 24)
+                break;
+            const auto it = truth_by_agent.find(agent.entity);
+            if (it == truth_by_agent.end())
+                continue;
+            std::unordered_set<uint64_t> truth;
+            const Trace *nearest = nullptr;
+            for (const auto *trace : it->second) {
+                if (trace->enter < day_end && trace->exit > day)
+                    truth.insert(trace->edge);
+                if (trace->enter <= at && (!nearest || trace->enter > nearest->enter))
+                    nearest = trace;
+            }
+            if (truth.empty())
+                continue;
+            const auto route = reconstruct(d, g, agent.entity, day, day_end);
+            const auto route_edges = route.value("edge_ids", std::vector<uint64_t>{});
+            const std::unordered_set<uint64_t> found(route_edges.begin(), route_edges.end());
+            for (auto edge : truth) {
+                true_len += g.edges[edge].length;
+                if (found.contains(edge))
+                    common_len += g.edges[edge].length;
+            }
+            ++daily_routes;
+            if (nearest && at < day_end) {
+                const auto loc = locate(d, g, agent.entity, at);
+                if (!loc["zones"].empty()) {
+                    const Point guess{loc["zones"][0]["lat"], loc["zones"][0]["lon"]};
+                    const double error = meters(guess, g.nodes[g.edges[nearest->edge].dst].point);
+                    position_sum += error;
+                    position_errors.push_back(error);
+                }
+            }
+        }
+        route_n += daily_routes;
+    }
     std::sort(position_errors.begin(), position_errors.end());
-    double median = position_errors.empty() ? 0 : position_errors[position_errors.size() / 2];
+    const size_t position_n = position_errors.size();
+    const double median =
+        position_n ? (position_errors[(position_n - 1) / 2] + position_errors[position_n / 2]) / 2
+                   : 0;
     size_t linked = 0, correct_links = 0;
     for (const auto &o : d.observations) {
-        if (o.entity_id >= 2000000000ULL)
+        if (o.ts_ms < test_start || o.ts_ms >= d.end || o.entity_id >= 2000000000ULL)
             continue;
         ++linked;
         auto expected = d.truth_identity.find(o.ext_id);
         if (expected != d.truth_identity.end() && expected->second == o.entity_id)
             ++correct_links;
     }
+    const std::string split = d.config.days < 5 ? "Разведочная оценка: менее 5 суток"
+                              : d.config.days == 5 ? "Тестовые сутки 5"
+                                                   : "Тестовые сутки 5–" + std::to_string(d.config.days);
     return {
-        {"split", d.config.days >= 5 ? "Тестовые сутки 5–7" : "Разведочная оценка: менее 5 суток"},
+        {"split", split},
         {"test_from", iso_time(test_start)},
+        {"test_to", iso_time(d.end)},
         {"fingerprint", d.fingerprint},
         {"samples", samples},
+        {"unavailable_areas", unavailable_areas},
         {"metrics",
          {{"route_edge_recall", true_len > 0 ? Json(common_len / true_len) : Json(nullptr)},
           {"position_mean_m", position_n ? Json(position_sum / position_n) : Json(nullptr)},
-          {"position_median_m", position_errors.empty() ? Json(nullptr) : Json(median)},
+          {"position_median_m", position_n ? Json(median) : Json(nullptr)},
           {"identity_precision",
            linked ? Json(static_cast<double>(correct_links) / linked) : Json(nullptr)},
           {"flow_mape", valid ? Json(mape / valid) : Json(nullptr)},

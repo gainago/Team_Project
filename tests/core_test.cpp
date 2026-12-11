@@ -181,6 +181,75 @@ TEST_F(NetworkTest, SmallGroupsAreSuppressed) {
     EXPECT_TRUE(r["people"].is_null());
     EXPECT_TRUE(r["by_hour"].empty());
 }
+TEST_F(NetworkTest, QualityUsesEveryTestDayForFlowRoutesAndIdentity) {
+    Dataset d;
+    d.config.days = 7;
+    d.start = parse_time("2026-10-13T00:00:00+03:00");
+    d.end = d.start + 7 * 86400000LL;
+    d.agents.push_back(Agent{.entity = 1});
+    const auto edge = graph.resolve({{"area", "kashira"}}).front();
+    const auto point = graph.nodes[graph.edges[edge].src].point;
+    d.truth_identity["tracked"] = 1;
+    d.observations.push_back(Observation{.ext_id = "incorrect", .entity_id = 1, .ts_ms = d.start});
+    for (int day = 4; day < 7; ++day) {
+        const auto start = d.start + day * 86400000LL + 8 * 3600000LL;
+        const auto index = d.observations.size();
+        Observation o;
+        o.entity_id = 1;
+        o.ext_id = "tracked";
+        o.source_id = 1;
+        o.ts_ms = start + 60000;
+        o.lat = point.lat;
+        o.lon = point.lon;
+        o.edge_candidates = {edge};
+        d.observations.push_back(o);
+        d.by_edge[edge].push_back(index);
+        d.by_entity[1].push_back(index);
+        for (int agent = 1; agent <= day - 3; ++agent)
+            d.truth.push_back({static_cast<uint64_t>(agent), edge, start, start + 120000});
+    }
+
+    const auto result = evaluate(d, graph);
+    EXPECT_EQ(result["split"], "Тестовые сутки 5–7");
+    EXPECT_EQ(result["test_from"], "2026-10-16T21:00:00Z");
+    EXPECT_EQ(result["test_to"], "2026-10-19T21:00:00Z");
+    EXPECT_EQ(result["route_samples"], 3);
+    EXPECT_EQ(result["metrics"]["route_edge_recall"], 1.0);
+    EXPECT_EQ(result["metrics"]["identity_precision"], 1.0);
+    EXPECT_EQ(result["flow_samples"], 3);
+    ASSERT_EQ(result["samples"].size(), 9);
+    double expected_mape = 0;
+    for (size_t day = 0; day < 3; ++day) {
+        const auto &sample = result["samples"][3 * day];
+        EXPECT_EQ(sample["truth"], day + 1);
+        const auto from = d.start + (day + 4) * 86400000LL + 8 * 3600000LL;
+        EXPECT_EQ(sample["from"], iso_time(from));
+        EXPECT_EQ(sample["to"], iso_time(from + 3600000));
+        expected_mape += std::abs(sample["estimate"].get<double>() - (day + 1)) / (day + 1);
+        EXPECT_TRUE(result["samples"][3 * day + 1]["error"].is_null());
+    }
+    EXPECT_DOUBLE_EQ(result["metrics"]["flow_mape"].get<double>(), expected_mape / 3);
+    ASSERT_EQ(result["unavailable_areas"].size(), 2);
+    EXPECT_EQ(result["unavailable_areas"][0]["area"], "m4");
+    EXPECT_FALSE(result["unavailable_areas"][0]["reason"].get<std::string>().empty());
+}
+TEST_F(NetworkTest, QualityUsesAllShortRunDaysAndExcludesTheWindowEnd) {
+    Dataset d;
+    d.config.days = 2;
+    d.start = parse_time("2026-10-13");
+    d.end = d.start + 2 * 86400000LL;
+    const auto edge = graph.resolve({{"area", "kashira"}}).front();
+    const auto from = d.start + 86400000LL + 8 * 3600000LL;
+    const auto to = from + 3600000;
+    d.truth = {{1, edge, from - 1000, from},
+               {2, edge, from - 1000, from + 1000},
+               {3, edge, to, to + 1000}};
+    const auto result = evaluate(d, graph);
+    ASSERT_EQ(result["samples"].size(), 6);
+    EXPECT_EQ(result["samples"][0]["truth"], 0);
+    EXPECT_EQ(result["samples"][3]["truth"], 1);
+    EXPECT_EQ(result["flow_samples"], 1);
+}
 TEST_F(NetworkTest, InferenceDoesNotReadTruth) {
     MappingEngine m(std::string(TRASSA_SOURCE_DIR) + "/config/mappings.json", "test");
     SimConfig c;
