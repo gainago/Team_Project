@@ -94,7 +94,53 @@
   </template><datalist id="manual-observers"></datalist></aside></div>
 <article class="panel timeline-panel"><div class="panel-header"><div><h2>Временная шкала наблюдений</h2><p id="timeline-subtitle">Опорные точки, источники и точность положения</p></div><span class="tag" id="anchor-count">0 точек</span></div><div id="route-timeline" class="timeline-empty">Постройте маршрут, чтобы изучить наблюдения.</div><div id="location-controls" hidden><div class="location-row"><label for="locate-time">Оценить положение в</label><input id="locate-time" type="time" value="12:00"><button class="btn btn-secondary btn-small" id="locate-button">Найти вероятные зоны</button><span id="locate-note"></span></div></div></article></div></section>
       <section id="view-observers" class="view" aria-label="Источники и покрытие"><div class="observer-toolbar"><div class="filter-tabs" id="observer-filters"><button class="active" data-type="all">Все источники</button><button data-type="camera">Камеры</button><button data-type="cell">Сотовая связь</button><button data-type="fuel">АЗС</button><button data-type="store">Магазины</button><button data-type="transit">Транспорт</button><button data-type="airport">Аэропорт</button></div><label class="coverage-toggle"><input type="checkbox" id="coverage-toggle"> Зоны покрытия</label></div><div class="observer-grid"><article class="panel map-panel"><div class="map-wrap observer-map-wrap"><div id="observer-map" class="map" aria-label="Карта наблюдателей"></div></div><div class="map-footer"><span id="observer-count">Реестр наблюдателей</span><span>Паспортные параметры</span></div></article><aside class="panel observer-list-panel"><div class="panel-header"><h2>Реестр источников</h2><span data-icon="layers"></span></div><div class="search-field"><span data-icon="search"></span><input id="observer-search" type="search" placeholder="Название, код или организация" aria-label="Поиск источника"></div><div id="observer-list" class="observer-list"></div></aside></div><article class="panel observer-detail" id="observer-detail" hidden></article></section>
-      <section id="view-quality" class="view" aria-label="Качество модели"><div id="quality-access" class="access-card" hidden></div><div id="quality-content"><div class="quality-intro"><div><h2>Проверка на известном эталоне</h2><p>Результаты вычисляются для текущей модели. При 7 сутках оценка использует тестовый период 5–7.</p></div><button class="btn btn-primary" id="evaluate-button"><span data-icon="play"></span> Оценить качество</button></div><div class="metric-grid" id="quality-metrics"></div><article class="panel"><div class="panel-header"><h2>Оценка и действительное число людей</h2><span class="tag" id="evaluation-split">Ожидает расчёта</span></div><div class="quality-chart-wrap"><canvas id="quality-chart" aria-label="Сравнение оценки и эталона" role="img"></canvas><div class="chart-empty" id="quality-empty">Запустите оценку качества на текущем наборе данных.</div></div><div class="table-scroll"><table><thead><tr><th>Участок</th><th>Час · МСК</th><th>Эталон</th><th>Оценка</th><th>90% интервал</th><th>Ошибка</th><th>Попадание</th></tr></thead><tbody id="quality-table"></tbody></table></div></article><article class="panel audit-panel"><div class="panel-header"><div><h2>Журнал аудита</h2><p>Индивидуальные запросы и запуски модели</p></div><button class="btn btn-secondary btn-small" id="refresh-audit">Обновить</button></div><div class="table-scroll"><table><thead><tr><th>Время</th><th>Пользователь</th><th>Действие</th><th>Субъект</th><th>Основание</th></tr></thead><tbody id="audit-table"></tbody></table></div></article></div></section>
+      <section id="view-quality" class="view" aria-label="Качество модели">
+        <div id="quality-access" class="access-card" hidden></div>
+        <div id="quality-content">
+          <div class="quality-intro">
+            <div>
+              <h2>Проверка на известном эталоне</h2>
+              <p>Метрики охватывают все доступные тестовые сутки текущей модели.</p>
+            </div>
+            <button class="btn btn-primary" id="evaluate-button"><span data-icon="play"></span> Оценить качество</button>
+          </div>
+          <div class="metric-grid" id="quality-metrics"></div>
+          <div class="status-banner" id="quality-warnings" role="status" hidden></div>
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Оценка и действительное число людей</h2>
+                <span class="tag" id="evaluation-split">Ожидает расчёта</span>
+              </div>
+              <label id="quality-filter" class="field-label" hidden>Дата · МСК
+                <select id="quality-day"></select>
+              </label>
+            </div>
+            <div class="quality-chart-wrap">
+              <canvas id="quality-chart" aria-label="Сравнение оценки и эталона" role="img"></canvas>
+              <div class="chart-empty" id="quality-empty">Запустите оценку качества на текущем наборе данных.</div>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>Участок</th><th>Окно · МСК</th><th>Эталон</th><th>Оценка</th><th>90% интервал</th><th>Ошибка</th><th>Попадание</th></tr></thead>
+                <tbody id="quality-table"></tbody>
+              </table>
+            </div>
+          </article>
+          <article class="panel audit-panel">
+            <div class="panel-header">
+              <div><h2>Журнал аудита</h2><p>Индивидуальные запросы и запуски модели</p></div>
+              <button class="btn btn-secondary btn-small" id="refresh-audit">Обновить</button>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>Время</th><th>Пользователь</th><th>Действие</th><th>Субъект</th><th>Основание</th></tr></thead>
+                <tbody id="audit-table"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
       <footer class="app-footer"><span>АС «ТРАССА» <span class="footer-dot">·</span> Учебная аналитическая система</span><span id="dataset-footer">Подготовка модели…</span></footer>
     </main>
   </div>

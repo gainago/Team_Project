@@ -101,6 +101,37 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(median["value"], "")
             self.assertEqual(median["result"], "нет данных")
 
+    def test_exports_dated_windows_alongside_older_reports(self):
+        run = fixture()
+        run["summary"]["config"]["days"] = 7
+        quality = run["quality"]
+        quality.update(
+            split="Тестовые сутки 5–7",
+            test_from="2026-10-16T21:00:00Z",
+            test_to="2026-10-19T21:00:00Z",
+            unavailable_areas=[{"area": "kashira", "reason": "На участке нет рёбер"}],
+        )
+        quality["samples"][0].update({"from": "2026-10-17T05:00:00Z", "to": "2026-10-17T06:00:00Z"})
+        quality["samples"][1].update({"from": "2026-10-18T10:00:00Z", "to": "2026-10-18T11:00:00Z"})
+
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp)
+            runs = [run, fixture()]
+            write_reports(runs, output)
+            self.assertEqual(read_runs([output / "report.json"]), runs)
+            rows = list(csv.DictReader(io.StringIO((output / "samples.csv").read_text(encoding="utf-8-sig"))))
+            self.assertEqual(rows[0]["window_from"], "2026-10-17T05:00:00Z")
+            self.assertEqual(rows[1]["window_to"], "2026-10-18T11:00:00Z")
+            self.assertEqual(rows[2]["window_from"], "")
+            document = (output / "report.html").read_text()
+            self.assertIn("17.10.2026 08:00–09:00", document)
+            self.assertIn("18.10.2026 13:00–14:00", document)
+            self.assertIn("Каширское шоссе — На участке нет рёбер", document)
+
+        quality["samples"][0]["to"] = "2026-10-17T05:00:00+03:00"
+        with self.assertRaisesRegex(ReportError, "Некорректный интервал"):
+            validate_run(run)
+
     def test_html_escapes_text_and_csv_preserves_formula_like_text(self):
         run = fixture()
         run["quality"]["split"] = '<script>alert("x")</script>'
