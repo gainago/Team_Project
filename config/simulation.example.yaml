@@ -7,3 +7,4 @@ scenario: weekday
 noise: 1.0
 car_share: 0.62
 detection: 0.90
+max_transfers: 2

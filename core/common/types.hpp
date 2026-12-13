@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
@@ -19,6 +20,8 @@ namespace trassa {
 using Json = nlohmann::json;
 enum class IdType : uint8_t { Plate, PhoneHash, CardHash, DocHash, MacHash, TransitCard, Loyalty };
 enum class GeomKind : uint8_t { Point, Zone };
+enum class TravelMode : uint8_t { Walk, Car, Taxi, Bus, Metro };
+inline constexpr uint64_t no_road = std::numeric_limits<uint64_t>::max();
 struct Point {
     double lat{}, lon{};
 };
@@ -34,6 +37,7 @@ struct Observation {
     GeomKind geom_kind{};
     uint32_t zone_id{};
     float confidence{};
+    double p_detect = 1;
     std::vector<uint64_t> edge_candidates;
     uint64_t h3_r9{}, h3_r7{};
     Json meta = Json::object();
@@ -45,21 +49,31 @@ struct Observer {
     uint64_t edge{};
     double p_detect{}, sigma_m{}, sigma_t{}, skew_s{}, error_rate{}, radius_m{};
     bool enabled = true;
+    int64_t active_from = std::numeric_limits<int64_t>::min();
+    int64_t active_to = std::numeric_limits<int64_t>::max();
+    int station = -1;
+    bool active(int64_t at) const {
+        return enabled && active_from <= at && at < active_to;
+    }
 };
 struct Agent {
     uint64_t entity{};
     std::string kind, mode;
+    bool owns_car{};
     uint32_t home{}, work{};
     std::array<std::string, 7> ids;
 };
 struct Trace {
     uint64_t agent{}, edge{};
     int64_t enter{}, exit{};
+    TravelMode mode = TravelMode::Car;
+    uint32_t trip{}, leg{}, from_node{}, to_node{};
 };
 struct SimConfig {
     uint32_t agents = 1200, days = 7, cameras = 50, seed = 42;
     std::string date = "2026-10-13", scenario = "weekday";
     double noise = 1.0, car_share = 0.62, detection = 0.90;
+    uint32_t max_transfers = 2;
 };
 struct Dataset {
     SimConfig config;

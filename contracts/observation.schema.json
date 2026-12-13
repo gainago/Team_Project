@@ -81,6 +81,11 @@
       "minimum": 0,
       "maximum": 1
     },
+    "p_detect": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
     "edge_candidates": {
       "type": "array",
       "items": {

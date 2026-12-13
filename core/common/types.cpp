@@ -120,6 +120,7 @@ Json observation_json(const Observation &o) {
             {"geom_kind", static_cast<int>(o.geom_kind)},
             {"zone_id", o.zone_id},
             {"confidence", o.confidence},
+            {"p_detect", o.p_detect},
             {"edge_candidates", o.edge_candidates},
             {"h3_r9", o.h3_r9},
             {"h3_r7", o.h3_r7},
@@ -128,7 +129,8 @@ Json observation_json(const Observation &o) {
 Json config_json(const SimConfig &c) {
     return {{"agents", c.agents},       {"days", c.days},           {"cameras", c.cameras},
             {"seed", c.seed},           {"date", c.date},           {"noise", c.noise},
-            {"car_share", c.car_share}, {"detection", c.detection}, {"scenario", c.scenario}};
+            {"car_share", c.car_share}, {"detection", c.detection}, {"scenario", c.scenario},
+            {"max_transfers", c.max_transfers}};
 }
 SimConfig parse_config(const Json &j) {
     SimConfig c;
@@ -141,9 +143,15 @@ SimConfig parse_config(const Json &j) {
     c.car_share = j.value("car_share", c.car_share);
     c.detection = j.value("detection", c.detection);
     c.scenario = j.value("scenario", c.scenario);
+    if (j.contains("max_transfers") &&
+        (!j.at("max_transfers").is_number_integer() || j.at("max_transfers") < 0 ||
+         j.at("max_transfers") > 6))
+        throw std::invalid_argument("Число пересадок должно быть целым от 0 до 6");
+    c.max_transfers = j.value("max_transfers", c.max_transfers);
     if (c.agents < 50 || c.agents > 50000 || c.days < 1 || c.days > 7 || c.cameras < 5 ||
         c.cameras > 200 || !std::isfinite(c.noise) || c.noise < 0 || c.noise > 3 ||
-        c.car_share < 0 || c.car_share > 1 || c.detection < 0.1 || c.detection > 1)
+        !std::isfinite(c.car_share) || c.car_share < 0 || c.car_share > 1 ||
+        !std::isfinite(c.detection) || c.detection < 0 || c.detection > 1)
         throw std::invalid_argument(
             "Проверьте параметры: 50–50 000 агентов, 1–7 суток, 5–200 камер");
     if (c.scenario != "weekday" && c.scenario != "weekend" && c.scenario != "airport" &&
