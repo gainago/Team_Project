@@ -232,7 +232,8 @@ struct Server {
             const auto &points = body.at("points");
             const bool weighted = body.contains("profile") || std::any_of(
                 points.begin(), points.end(), [](const auto &point) {
-                    return point.contains("source") || point.contains("confidence") ||
+                    return point.contains("detected") || point.contains("p_detect") ||
+                           point.contains("source") || point.contains("confidence") ||
                            point.contains("accuracy_m");
                 });
             auto route = weighted ? reconstruct_evidence(graph, points, body.value("profile", std::string("auto")))
@@ -245,6 +246,8 @@ struct Server {
         if (!data)
             return fail("Выполняется первая генерация данных", 503);
         const auto &d = *data;
+        if (path == "/api/v1/map/metro")
+            return json(graph.metro.geojson());
         if (path == "/api/v1/map/edges") {
             auto features = graph.geojson();
             auto bbox = req->getParameter("bbox");
@@ -277,11 +280,14 @@ struct Server {
                      {"owner", o.owner},
                      {"lat", o.point.lat},
                      {"lon", o.point.lon},
-                     {"edge_id", o.edge},
+                     {"edge_id", o.edge == no_road ? Json(nullptr) : Json(o.edge)},
                      {"p_detect", o.p_detect},
                      {"accuracy_m", o.sigma_m},
                      {"radius_m", o.radius_m},
                      {"enabled", o.enabled},
+                     {"active_from", iso_time(o.active_from)},
+                     {"active_to", iso_time(o.active_to)},
+                     {"station", o.station},
                      {"hierarchy", Json::array({o.owner, o.name, o.code, "Канал наблюдений"})}});
             return json({{"observers", out}});
         }
@@ -295,7 +301,8 @@ struct Server {
                                   graph.nearest_node(point(body.at("to"))));
             if (ids.empty())
                 return fail("Между точками нет маршрута", 404);
-            return json(graph.route_json(ids));
+            const auto at = body.contains("at") ? parse_time(body.at("at")) : d.start;
+            return json(graph.route_json(ids, at));
         }
         if (path == "/api/v1/route/isochrone" && method == drogon::Post) {
             auto p = body.at("point");
@@ -313,9 +320,24 @@ struct Server {
             for (size_t i = 0; i < std::min<size_t>(30, d.agents.size()); ++i) {
                 const auto &a = d.agents[i];
                 auto it = d.by_entity.find(a.entity);
+                std::set<std::string> metro_days, bus_days;
+                if (it != d.by_entity.end()) {
+                    for (auto index : it->second) {
+                        const auto &o = d.observations[index];
+                        if (o.source_id != 6)
+                            continue;
+                        const auto day = iso_time(o.ts_ms + 10800000).substr(0, 10);
+                        if (o.meta.value("mode", "") == "metro")
+                            metro_days.insert(day);
+                        if (o.meta.value("mode", "") == "bus")
+                            bus_days.insert(day);
+                    }
+                }
                 out.push_back({{"entity_id", a.entity},
                                {"plate", a.ids[0]},
                                {"kind", a.kind},
+                               {"metro_days", metro_days},
+                               {"bus_days", bus_days},
                                {"observations", it == d.by_entity.end() ? 0 : it->second.size()}});
             }
             log(s, "subject.examples", 0, "Демонстрационные синтетические субъекты");

@@ -24,7 +24,14 @@ manual={'reason':'Учебное тестирование','points':[
  {'lat':coordinates[-1][1],'lon':coordinates[-1][0],'at':'2026-10-14T00:15:00+03:00'},
  {'lat':coordinates[0][1],'lon':coordinates[0][0],'at':'2026-10-13T23:59:00+03:00'},
 ]}
-assert len(req('/observers')['observers'])>0
+observers = req('/observers')['observers']
+assert observers and all(o['active_from'] < o['active_to'] for o in observers)
+metro = req('/map/metro')['features']
+assert any(f['geometry']['type'] == 'LineString' for f in metro)
+stations = [f for f in metro if f['geometry']['type'] == 'Point']
+assert stations and len(stations) == sum(o['station'] >= 0 for o in observers)
+assert all(o['edge_id'] is None for o in observers if o['station'] >= 0)
+assert 0 <= summary['config']['max_transfers'] <= 6
 req('/subjects/examples',expected=403)
 req('/route/manual',manual,expected=403)
 query={'segment':{'area':'kashira'},'from':summary['from'],'to':summary['to']}
@@ -38,7 +45,24 @@ entity=subjects[0]['entity_id'];req(f'/subject/{entity}/track',expected=400)
 from urllib.parse import urlencode
 query=urlencode({'reason':'Учебное тестирование','from':summary['from'],'to':summary['to']})
 started=time.monotonic();route=req(f'/subject/{entity}/track?'+query);print('Route:',len(route['anchors']),'anchors; elapsed',round(time.monotonic()-started,2),flush=True)
-assert route['entity_id']==entity
+assert route['entity_id']==entity and route['traffic_model']=='synthetic'
+assert len(route['variants']) <= 3
+if route['variants']:
+ assert route['variants'][0]['geojson'] == route['geojson']
+for gap in route['gaps']:
+ if gap['resolved']:
+  assert any(f['properties']['from_ms']==gap['from_ms'] and f['properties']['uncertain']
+             for f in route['geojson']['features'])
+zone = dict(manual['points'][1], detected=False, radius_m=500, p_detect=.7,
+            until=manual['points'][0]['at'])
+weighted = dict(manual, profile='car', points=manual['points']+[zone])
+result = req('/route/manual', weighted)
+assert result['model']=='evidence' and len(result['anchors'])==2
+assert result['miss_loss'] > 0
+zone['p_detect'] = 1.01
+req('/route/manual', weighted, expected=400)
+zone['p_detect'] = 0
+assert req('/route/manual', weighted)['miss_loss'] == 0
 planned=req('/route/manual',manual)
 assert planned['mode']=='manual' and len(planned['anchors'])==2
 assert planned['anchors'][0]['ts_ms']<planned['anchors'][1]['ts_ms']
