@@ -1,4 +1,5 @@
 #include "route.hpp"
+#include "common/travel.hpp"
 #include <limits>
 #include <regex>
 
@@ -42,9 +43,12 @@ std::vector<KnownPosition> read_positions(const Json &input) {
     return points;
 }
 
-std::optional<Leg> connect(const RoadGraph &g, const EdgePosition &a, const EdgePosition &b) {
-    auto travel = [](const Edge &edge, double length) {
-        return length * 3.6 / std::max(5.0, edge.speed);
+std::optional<Leg> connect(const RoadGraph &g, const EdgePosition &a, const EdgePosition &b,
+                           int64_t at) {
+    auto travel = [&](const Edge &edge, double length) {
+        const auto seconds = travel_seconds(TravelMode::Car, edge.speed, length, at);
+        at += std::llround(seconds * 1000);
+        return seconds;
     };
     const auto &first = g.edges[a.edge], &last = g.edges[b.edge];
     if (a.edge == b.edge && a.offset_m <= b.offset_m) {
@@ -55,12 +59,13 @@ std::optional<Leg> connect(const RoadGraph &g, const EdgePosition &a, const Edge
     if (middle.empty() && first.dst != last.src)
         return {};
     const double tail = first.length - a.offset_m;
-    Leg out{std::move(middle), tail + b.offset_m, travel(first, tail) + travel(last, b.offset_m)};
+    Leg out{std::move(middle), tail + b.offset_m, travel(first, tail)};
     for (auto id : out.middle) {
         const auto &edge = g.edges[id];
         out.distance_m += edge.length;
         out.duration_s += travel(edge, edge.length);
     }
+    out.duration_s += travel(last, b.offset_m);
     return out;
 }
 
@@ -125,7 +130,7 @@ Json reconstruct_manual(const RoadGraph &g, const Json &input) {
                 const auto &prior = matches[i - 1][j].cost;
                 if (!std::isfinite(prior.first))
                     continue;
-                auto leg = connect(g, positions[i - 1][j], positions[i].back());
+                auto leg = connect(g, positions[i - 1][j], positions[i].back(), points[i - 1].time);
                 if (!leg || leg->duration_s > elapsed)
                     continue;
                 auto cost = std::pair{prior.first + snap_cost, prior.second + leg->duration_s};
@@ -163,7 +168,8 @@ Json reconstruct_manual(const RoadGraph &g, const Json &input) {
             duration += leg.duration_s;
         }
     }
-    return {{"mode", "manual"}, {"geojson", feature_collection(std::move(features))},
+    return {{"mode", "manual"}, {"traffic_model", "synthetic"},
+            {"geojson", feature_collection(std::move(features))},
             {"anchors", std::move(anchors)}, {"distance_m", distance}, {"duration_s", duration}};
 }
 } // namespace trassa
