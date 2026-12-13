@@ -1,4 +1,5 @@
 #include "graph.hpp"
+#include "common/travel.hpp"
 #include <boost/graph/dijkstra_shortest_paths.hpp>
 #include <filesystem>
 #include <queue>
@@ -62,6 +63,9 @@ void RoadGraph::load(const std::string &file) {
     }
     if (nodes.empty() || edges.empty())
         throw std::runtime_error("Пустой граф");
+    std::ifstream metro_file(std::filesystem::path(file).parent_path() / "metro.json");
+    if (metro_file)
+        metro.load(*this, Json::parse(metro_file));
 }
 uint32_t RoadGraph::nearest_node(Point p) const {
     double best = 1e30;
@@ -194,6 +198,49 @@ std::vector<uint64_t> RoadGraph::path(uint32_t from, uint32_t to) const {
     }
     return result;
 }
+std::vector<uint64_t> RoadGraph::alternative_path(uint32_t from, uint32_t to) const {
+    const auto primary = path(from, to);
+    if (primary.empty())
+        return {};
+    // Diversify with a soft cost on shared arcs. Bridges may be common to both paths.
+    std::vector<bool> overlap(edges.size(), false);
+    for (auto id : primary)
+        overlap[id] = true;
+    std::vector<double> costs(nodes.size(), std::numeric_limits<double>::infinity());
+    std::vector<uint64_t> previous(nodes.size(), no_road);
+    using Item = std::pair<double, uint32_t>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> queue;
+    costs[from] = 0;
+    queue.emplace(0, from);
+    while (!queue.empty()) {
+        const auto [cost, u] = queue.top();
+        queue.pop();
+        if (u == to)
+            break;
+        if (cost != costs[u])
+            continue;
+        auto [it, end] = boost::out_edges(u, graph);
+        for (; it != end; ++it) {
+            const auto &arc = graph[*it];
+            const auto &edge = edges[arc.edge];
+            const auto next = cost + arc.seconds * (overlap[edge.id] ? 2.5 : 1.);
+            if (driveable(edge) && next < costs[edge.dst]) {
+                previous[edge.dst] = edge.id;
+                costs[edge.dst] = next;
+                queue.emplace(next, edge.dst);
+            }
+        }
+    }
+    if (previous[to] == no_road)
+        return {};
+    std::vector<uint64_t> result;
+    for (auto node = to; node != from; node = edges[previous[node]].src)
+        result.push_back(previous[node]);
+    std::reverse(result.begin(), result.end());
+    if (result == primary)
+        return {};
+    return result;
+}
 std::vector<uint64_t> RoadGraph::reachable(uint32_t from, double seconds) const {
     std::vector<double> d(nodes.size());
     boost::dijkstra_shortest_paths(
@@ -245,19 +292,20 @@ Json RoadGraph::geojson(const std::vector<uint64_t> &ids, bool unique) const {
                 add(edges[i]);
     return feature_collection(f);
 }
-Json RoadGraph::route_json(const std::vector<uint64_t> &ids) const {
+Json RoadGraph::route_json(const std::vector<uint64_t> &ids, int64_t at_ms) const {
     Json c = Json::array();
     double sec = 0;
     for (auto i : ids) {
         const auto &e = edges.at(i);
         for (auto p : e.geometry)
             c.push_back(coordinate(p));
-        sec += e.length / (e.speed / 3.6);
+        sec += travel_seconds(TravelMode::Car, e.speed, e.length, at_ms + std::llround(sec * 1000));
     }
     return {
         {"type", "Feature"},
         {"geometry", {{"type", "LineString"}, {"coordinates", c}}},
-        {"properties", {{"edge_ids", ids}, {"distance_m", path_length(ids)}, {"duration_s", sec}}}};
+        {"properties", {{"edge_ids", ids}, {"distance_m", path_length(ids)}, {"duration_s", sec},
+                        {"traffic_model", "synthetic"}, {"from_ms", at_ms}}}};
 }
 std::vector<uint64_t> RoadGraph::resolve(const Json &s) const {
     std::set<uint64_t> out;

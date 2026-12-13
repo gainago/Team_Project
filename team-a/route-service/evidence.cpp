@@ -64,15 +64,6 @@ std::vector<Evidence> read(const Json &input) {
     return out;
 }
 
-bool walkable(const Edge &e) {
-    return e.road_class != "motorway" && e.road_class != "motorway_link" &&
-           e.road_class != "trunk" && e.road_class != "trunk_link";
-}
-bool driveable(const Edge &e) {
-    return e.road_class != "footway" && e.road_class != "steps" && e.road_class != "path" &&
-           e.road_class != "pedestrian" && e.road_class != "cycleway" && e.road_class != "bridleway";
-}
-
 struct Arc {
     size_t edge = no_edge;
     bool reverse{};

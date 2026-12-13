@@ -16,6 +16,7 @@ find_package(xxHash CONFIG QUIET)
 add_library(trassa_core
     core/common/types.cpp
     core/gis/graph.cpp
+    core/gis/metro.cpp
     core/integration/mapping.cpp
     core/integration/linker.cpp
     core/integration/export.cpp
