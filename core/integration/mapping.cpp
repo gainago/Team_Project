@@ -94,7 +94,8 @@ Observation MappingEngine::apply(const Json &raw, const Observer &s,
     o.accuracy_m = s.sigma_m;
     o.geom_kind = s.type == "cell" ? GeomKind::Zone : GeomKind::Point;
     o.zone_id = s.type == "cell" ? s.id : 0;
-    o.confidence = s.p_detect;
+    o.p_detect = s.p_detect;
+    o.confidence = std::clamp(1. - s.error_rate, 0., 1.);
     o.meta = raw;
     return o;
 }
@@ -104,12 +105,17 @@ void MappingEngine::enrich(Observation &o, const RoadGraph &g,
         o.entity_id = it->second;
     else
         o.entity_id = 2000000000ULL + (stable_id(o.ext_id) % 1000000000ULL);
+    o.h3_r9 = h3_cell({o.lat, o.lon}, 9);
+    o.h3_r7 = h3_cell({o.lat, o.lon}, 7);
+    if (o.source_id == 6 && o.meta.value("mode", "") == "metro") {
+        if (o.meta.at("station").get<size_t>() >= g.metro.stations.size())
+            throw std::invalid_argument("Неизвестная станция метро");
+        return;
+    }
     auto candidates = g.nearest_edges({o.lat, o.lon}, std::max(35.0, 3.0 * o.accuracy_m),
                                       o.geom_kind == GeomKind::Zone ? 6 : 4);
     for (auto [id, d] : candidates)
         o.edge_candidates.push_back(id);
-    o.h3_r9 = h3_cell({o.lat, o.lon}, 9);
-    o.h3_r7 = h3_cell({o.lat, o.lon}, 7);
     if (o.edge_candidates.empty())
         throw std::invalid_argument("Нет рёбер-кандидатов в зоне погрешности");
 }

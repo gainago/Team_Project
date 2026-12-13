@@ -34,7 +34,7 @@ ExportFile export_native(const Dataset &d, uint32_t source) {
     if (source == 2)
         out << "station_id;card_hash;dt;fuel;liters;amount\n";
     if (source == 6)
-        out << "card_no_hash,stop_code,validation_time\n";
+        out << "card_no_hash,stop_code,validation_time,mode,validation,station\n";
     for (const auto &o : d.observations) {
         if (o.source_id != source)
             continue;
@@ -67,6 +67,9 @@ ExportFile export_native(const Dataset &d, uint32_t source) {
                     out << delimiter;
                 out << quote_csv(field(r, keys[i]), delimiter);
             }
+            if (source == 6)
+                for (const auto &key : {"mode", "validation", "station"})
+                    out << delimiter << (r.contains(key) ? quote_csv(field(r, key), delimiter) : "");
             out << '\n';
         } else
             out << r.dump() << '\n';
