@@ -249,7 +249,7 @@ Json evaluate(const Dataset &d, const RoadGraph &g) {
             std::unordered_set<uint64_t> truth;
             const Trace *nearest = nullptr;
             for (const auto *trace : it->second) {
-                if (trace->enter < day_end && trace->exit > day)
+                if (trace->edge != no_road && trace->enter < day_end && trace->exit > day)
                     truth.insert(trace->edge);
                 if (trace->enter <= at && (!nearest || trace->enter > nearest->enter))
                     nearest = trace;
@@ -269,7 +269,10 @@ Json evaluate(const Dataset &d, const RoadGraph &g) {
                 const auto loc = locate(d, g, agent.entity, at);
                 if (!loc["zones"].empty()) {
                     const Point guess{loc["zones"][0]["lat"], loc["zones"][0]["lon"]};
-                    const double error = meters(guess, g.nodes[g.edges[nearest->edge].dst].point);
+                    const auto observed = nearest->edge == no_road
+                                              ? g.metro.stations.at(nearest->to_node).point
+                                              : g.nodes[g.edges[nearest->edge].dst].point;
+                    const double error = meters(guess, observed);
                     position_sum += error;
                     position_errors.push_back(error);
                 }

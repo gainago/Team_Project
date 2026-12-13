@@ -58,7 +58,7 @@ struct Observer {
 };
 struct Agent {
     uint64_t entity{};
-    std::string kind, mode;
+    std::string kind;
     bool owns_car{};
     uint32_t home{}, work{};
     std::array<std::string, 7> ids;
