@@ -167,8 +167,9 @@ struct Server {
         if (method == drogon::Post && !req->body().empty())
             body = Json::parse(req->body());
         if (path == "/api/v1/health")
-            return json(
-                {{"status", "ok"}, {"ready", bool(dataset.load())}, {"storage_mode", storage_mode()}});
+            return json({{"status", "ok"},
+                         {"ready", bool(dataset.load())},
+                         {"storage_mode", storage_mode()}});
         if (path == "/api/v1/session") {
             if (auto s = session(req))
                 return json(
@@ -230,13 +231,15 @@ struct Server {
                 return fail("Укажите основание запроса (5–500 символов)", 400);
             log(s, "route.manual", 0, reason);
             const auto &points = body.at("points");
-            const bool weighted = body.contains("profile") || std::any_of(
-                points.begin(), points.end(), [](const auto &point) {
+            const bool weighted =
+                body.contains("profile") ||
+                std::any_of(points.begin(), points.end(), [](const auto &point) {
                     return point.contains("detected") || point.contains("p_detect") ||
                            point.contains("source") || point.contains("confidence") ||
                            point.contains("accuracy_m");
                 });
-            auto route = weighted ? reconstruct_evidence(graph, points, body.value("profile", std::string("auto")))
+            auto route = weighted ? reconstruct_evidence(graph, points,
+                                                         body.value("profile", std::string("auto")))
                                   : reconstruct_manual(graph, points);
             return json(route, route.contains("error") ? 422 : 200);
         }
@@ -464,7 +467,8 @@ int main(int argc, char **argv) {
         std::optional<trassa::SimConfig> config;
         if (const auto dsn = std::getenv("TRASSA_POSTGRES_DSN"); dsn && *dsn) {
             server.postgres = std::make_unique<trassa::PostgresStore>(dsn);
-            server.postgres->migrate(server.root + "/db/migrations/postgres/002_native_storage.sql");
+            server.postgres->migrate(server.root +
+                                     "/db/migrations/postgres/002_native_storage.sql");
             config = server.postgres->latest_config();
         }
         if (!config) {

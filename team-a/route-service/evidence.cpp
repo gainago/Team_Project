@@ -23,8 +23,8 @@ struct Source {
 };
 
 const std::map<std::string, Source> sources{
-    {"manual", {25, .92}}, {"camera", {18, .95}}, {"cell", {380, .60}},
-    {"fuel", {65, .88}}, {"transit", {45, .85}}, {"store", {80, .80}}, {"airport", {150, .85}},
+    {"manual", {25, .92}},  {"camera", {18, .95}}, {"cell", {380, .60}},    {"fuel", {65, .88}},
+    {"transit", {45, .85}}, {"store", {80, .80}},  {"airport", {150, .85}},
 };
 
 struct Evidence {
@@ -45,8 +45,8 @@ std::vector<Evidence> read(const Json &input, std::vector<Observer> &misses) {
     for (size_t index = 0; index < input.size(); ++index) {
         const auto &row = input[index];
         const Point point{row.at("lat").get<double>(), row.at("lon").get<double>()};
-        if (!std::isfinite(point.lat) || !std::isfinite(point.lon) ||
-            std::abs(point.lat) > 90 || std::abs(point.lon) > 180)
+        if (!std::isfinite(point.lat) || !std::isfinite(point.lon) || std::abs(point.lat) > 90 ||
+            std::abs(point.lon) > 180)
             throw std::invalid_argument("Широта должна быть от −90 до 90, долгота от −180 до 180");
         const auto time = row.at("at").get<std::string>();
         if (time.size() > 29 || !std::regex_match(time, timestamp))
@@ -71,9 +71,10 @@ std::vector<Evidence> read(const Json &input, std::vector<Observer> &misses) {
             zone.p_detect = probability;
             zone.active_from = parse_time(time);
             zone.active_to = parse_time(until);
-            if (!row.contains("p_detect") || !std::isfinite(zone.radius_m) ||
-                zone.radius_m < 1 || zone.radius_m > 5000 || zone.active_from >= zone.active_to)
-                throw std::invalid_argument("Для зоны нужны вероятность, радиус 1–5000 м и интервал работы");
+            if (!row.contains("p_detect") || !std::isfinite(zone.radius_m) || zone.radius_m < 1 ||
+                zone.radius_m > 5000 || zone.active_from >= zone.active_to)
+                throw std::invalid_argument(
+                    "Для зоны нужны вероятность, радиус 1–5000 м и интервал работы");
             misses.push_back(std::move(zone));
             continue;
         }
@@ -84,19 +85,25 @@ std::vector<Evidence> read(const Json &input, std::vector<Observer> &misses) {
         if (!std::isfinite(accuracy) || accuracy < 5 || accuracy > 2000)
             throw std::invalid_argument("Погрешность должна быть от 5 до 2000 метров");
         out.push_back({point, parse_time(time), std::move(source), confidence, accuracy,
-                       row.contains("p_detect") ? std::optional(probability) : std::nullopt, index});
+                       row.contains("p_detect") ? std::optional(probability) : std::nullopt,
+                       index});
     }
     if (out.size() < 2)
         throw std::invalid_argument("Нужны хотя бы две точки с обнаружением");
-    std::stable_sort(out.begin(), out.end(), [](const auto &a, const auto &b) { return a.time < b.time; });
+    std::stable_sort(out.begin(), out.end(),
+                     [](const auto &a, const auto &b) { return a.time < b.time; });
     return out;
 }
 
 struct Arc {
     size_t edge = no_edge;
     bool reverse{};
-    uint32_t from(const RoadGraph &g) const { return reverse ? g.edges[edge].dst : g.edges[edge].src; }
-    uint32_t to(const RoadGraph &g) const { return reverse ? g.edges[edge].src : g.edges[edge].dst; }
+    uint32_t from(const RoadGraph &g) const {
+        return reverse ? g.edges[edge].dst : g.edges[edge].src;
+    }
+    uint32_t to(const RoadGraph &g) const {
+        return reverse ? g.edges[edge].src : g.edges[edge].dst;
+    }
 };
 // Free-flow lower bound for cached trees. Evaluate the selected arcs at the actual time below.
 double lower_bound_s(const Edge &e, double distance, Mode mode) {
@@ -106,7 +113,9 @@ struct PathLabel {
     double distance = infinity, time = infinity;
     Arc previous;
 };
-Mode mode_of(Graph graph) { return graph == Graph::Walk ? Mode::Walk : Mode::Car; }
+Mode mode_of(Graph graph) {
+    return graph == Graph::Walk ? Mode::Walk : Mode::Car;
+}
 
 class Search {
   public:
@@ -121,7 +130,6 @@ class Search {
                 car_[edge.src].push_back({edge.id, false});
         }
     }
-
 
     std::vector<Arc> path(Graph graph, uint32_t from, uint32_t to) {
         if (graph == Graph::Detour) {
@@ -200,13 +208,13 @@ std::vector<Candidate> candidates(const RoadGraph &g, const Evidence &point) {
             break;
         // A two-way link is indexed in both directions. Keep one position for the two arcs.
         const auto canonical = g.edges[id].reversed ? id - 1 : id;
-        if (std::any_of(out.begin(), out.end(), [&](const auto &other) {
-                return other.position.edge == canonical;
-            }))
+        if (std::any_of(out.begin(), out.end(),
+                        [&](const auto &other) { return other.position.edge == canonical; }))
             continue;
         const auto position = g.position_on_edge(point.point, canonical);
         const double difference = std::round(distance * 100) / 100 / point.accuracy;
-        const double observed = -std::log(point.confidence) - std::log(std::max(1e-9, point.p_detect.value_or(1.)));
+        const double observed =
+            -std::log(point.confidence) - std::log(std::max(1e-9, point.p_detect.value_or(1.)));
         out.push_back({position, distance, observed + .5 * difference * difference});
     }
     return out;
@@ -235,13 +243,13 @@ double movement_cost(Mode mode, double length, double direct, double time, doubl
     const double excess = std::max(0., length - direct) / std::max(60., direct);
     const double slack = std::max(0., elapsed - time);
     const double prior = mode == Mode::Walk ? .20 + .22 * std::log1p(length / 700)
-                                           : .46 + .50 * std::exp(-length / 550);
+                                            : .46 + .50 * std::exp(-length / 550);
     return prior + .33 * excess + .21 * std::log1p(slack / (40 + .45 * time));
 }
 
-std::optional<Leg> moving(const RoadGraph &g, Search &search, const Candidate &a, const Candidate &b,
-                          Graph graph, double straight, int64_t from, int64_t to,
-                          const std::vector<Observer> &zones) {
+std::optional<Leg> moving(const RoadGraph &g, Search &search, const Candidate &a,
+                          const Candidate &b, Graph graph, double straight, int64_t from,
+                          int64_t to, const std::vector<Observer> &zones) {
     const auto &start = g.edges[a.position.edge], &end = g.edges[b.position.edge];
     const auto mode = mode_of(graph);
     const auto vehicle = mode == Mode::Walk ? TravelMode::Walk : TravelMode::Car;
@@ -262,14 +270,14 @@ std::optional<Leg> moving(const RoadGraph &g, Search &search, const Candidate &a
                 continue;
             const Arc final{end.id, flip_b};
             const bool direct = initial.edge == final.edge && flip_a == flip_b &&
-                (flip_a ? a.position.offset_m >= b.position.offset_m
-                        : a.position.offset_m <= b.position.offset_m);
+                                (flip_a ? a.position.offset_m >= b.position.offset_m
+                                        : a.position.offset_m <= b.position.offset_m);
             auto shape = std::make_shared<TimedPath>(a.position.point);
             if (direct) {
                 if (graph == Graph::Detour)
                     continue;
-                shape->traverse(start, flip_a ? first : first + 1, flip_a ? last + 1 : last,
-                                flip_a, b.position.point, vehicle, from);
+                shape->traverse(start, flip_a ? first : first + 1, flip_a ? last + 1 : last, flip_a,
+                                b.position.point, vehicle, from);
             } else {
                 const auto u = initial.to(g), v = final.from(g);
                 const auto middle = search.path(graph, u, v);
@@ -281,8 +289,8 @@ std::optional<Leg> moving(const RoadGraph &g, Search &search, const Candidate &a
                 for (const auto arc : middle) {
                     const auto &e = g.edges[arc.edge];
                     const int back = static_cast<int>(e.geometry.size()) - 1;
-                    shape->traverse(e, arc.reverse ? back : 0, arc.reverse ? 0 : back,
-                                    arc.reverse, g.nodes[arc.to(g)].point, vehicle, from);
+                    shape->traverse(e, arc.reverse ? back : 0, arc.reverse ? 0 : back, arc.reverse,
+                                    g.nodes[arc.to(g)].point, vehicle, from);
                     if (shape->offsets.back() > elapsed + .001)
                         break;
                 }
@@ -304,9 +312,10 @@ std::optional<Leg> moving(const RoadGraph &g, Search &search, const Candidate &a
     return best;
 }
 
-std::vector<Leg> transitions(const RoadGraph &g, Search &search, const Candidate &a, const Candidate &b,
-                             int64_t from, int64_t to, const std::string &profile,
-                             const std::vector<Observer> &zones, bool diversify) {
+std::vector<Leg> transitions(const RoadGraph &g, Search &search, const Candidate &a,
+                             const Candidate &b, int64_t from, int64_t to,
+                             const std::string &profile, const std::vector<Observer> &zones,
+                             bool diversify) {
     std::vector<Leg> out;
     const auto direct = meters(a.position.point, b.position.point);
     if (direct <= (from == to ? 2 : 25)) {
@@ -349,7 +358,7 @@ using Matrix = std::vector<std::vector<State>>;
 
 void retain(std::vector<Label> &list, Label value) {
     const auto before = std::upper_bound(list.begin(), list.end(), value.cost,
-                                        [](double cost, const Label &l) { return cost < l.cost; });
+                                         [](double cost, const Label &l) { return cost < l.cost; });
     if (before == list.end() && list.size() == labels_per_state)
         return;
     list.insert(before, std::move(value));
@@ -358,19 +367,28 @@ void retain(std::vector<Label> &list, Label value) {
 }
 
 Json feature(const Leg &leg, const Evidence &from, const Evidence &to) {
-    Json props = {{"mode", name(leg.mode)}, {"distance_m", leg.distance}, {"duration_s", leg.time},
-                  {"elapsed_s", (to.time - from.time) / 1000.}, {"from_ms", from.time}, {"to_ms", to.time},
-                  {"from_index", from.input_index}, {"to_index", to.input_index}, {"inferred", true},
+    Json props = {{"mode", name(leg.mode)},
+                  {"distance_m", leg.distance},
+                  {"duration_s", leg.time},
+                  {"elapsed_s", (to.time - from.time) / 1000.},
+                  {"from_ms", from.time},
+                  {"to_ms", to.time},
+                  {"from_index", from.input_index},
+                  {"to_index", to.input_index},
+                  {"inferred", true},
                   {"miss_loss", leg.missed}};
     if (leg.mode == Mode::Stop)
-        return {{"type","Feature"}, {"geometry", {{"type","Point"},
-                {"coordinates", coordinate(leg.shape->points.front())}}}, {"properties",std::move(props)}};
+        return {{"type", "Feature"},
+                {"geometry",
+                 {{"type", "Point"}, {"coordinates", coordinate(leg.shape->points.front())}}},
+                {"properties", std::move(props)}};
     Json coords = Json::array();
     for (const auto p : leg.shape->points)
         coords.push_back(coordinate(p));
     props["edge_ids"] = leg.shape->ids;
-    return {{"type","Feature"}, {"geometry", {{"type","LineString"}, {"coordinates", std::move(coords)}}},
-            {"properties",std::move(props)}};
+    return {{"type", "Feature"},
+            {"geometry", {{"type", "LineString"}, {"coordinates", std::move(coords)}}},
+            {"properties", std::move(props)}};
 }
 
 struct Result {
@@ -378,14 +396,14 @@ struct Result {
     std::vector<std::pair<Mode, PathSamples>> shape;
 };
 Result assemble(const std::vector<Evidence> &points,
-                const std::vector<std::vector<Candidate>> &options, const Matrix &matches,
-                Ref ref, double loss) {
+                const std::vector<std::vector<Candidate>> &options, const Matrix &matches, Ref ref,
+                double loss) {
     std::vector<const Candidate *> selected(points.size(), nullptr);
     std::vector<std::pair<Ref, Label>> route;
     selected[ref.row] = &options[ref.row][ref.candidate];
     while (ref.mode != first_point) {
         const auto &label = matches[ref.row][ref.candidate][ref.mode][ref.rank];
-        route.push_back({ref,label});
+        route.push_back({ref, label});
         ref = label.previous;
         selected[ref.row] = &options[ref.row][ref.candidate];
     }
@@ -396,9 +414,15 @@ Result assemble(const std::vector<Evidence> &points,
     for (size_t i = 0; i < points.size(); ++i) {
         const auto &point = points[i];
         const auto *candidate = selected[i];
-        Json row = {{"input_index", point.input_index}, {"ts", iso_time(point.time)}, {"ts_ms", point.time},
-                    {"lat",point.point.lat}, {"lon",point.point.lon}, {"source",point.source},
-                    {"confidence",point.confidence}, {"accuracy_m",point.accuracy}, {"used",candidate != nullptr}};
+        Json row = {{"input_index", point.input_index},
+                    {"ts", iso_time(point.time)},
+                    {"ts_ms", point.time},
+                    {"lat", point.point.lat},
+                    {"lon", point.point.lon},
+                    {"source", point.source},
+                    {"confidence", point.confidence},
+                    {"accuracy_m", point.accuracy},
+                    {"used", candidate != nullptr}};
         if (point.p_detect)
             row["p_detect"] = *point.p_detect;
         if (candidate) {
@@ -408,11 +432,11 @@ Result assemble(const std::vector<Evidence> &points,
             row["snap_distance_m"] = candidate->snap_distance;
         } else
             row["reason"] = point.confidence == 0 ? "Уверенность равна нулю"
-                            : options[i].empty() ? "Нет дороги в зоне поиска"
-                                                 : "Точка ухудшает согласованность маршрута";
+                            : options[i].empty()  ? "Нет дороги в зоне поиска"
+                                                  : "Точка ухудшает согласованность маршрута";
         anchors.push_back(std::move(row));
     }
-    for (const auto &[current,label] : route) {
+    for (const auto &[current, label] : route) {
         const auto &from = label.previous;
         const auto &leg = label.leg;
         length += leg.distance;
@@ -424,9 +448,14 @@ Result assemble(const std::vector<Evidence> &points,
         shape.emplace_back(leg.mode, PathSamples(leg.shape->points, leg.distance));
         features.push_back(std::move(item));
     }
-    return {{{"score", loss}, {"used", route.size() + 1}, {"distance_m",length}, {"duration_s",time},
-             {"miss_loss",missed}, {"stationary_s",stationary}, {"anchors",std::move(anchors)},
-             {"geojson",feature_collection(std::move(features))}},
+    return {{{"score", loss},
+             {"used", route.size() + 1},
+             {"distance_m", length},
+             {"duration_s", time},
+             {"miss_loss", missed},
+             {"stationary_s", stationary},
+             {"anchors", std::move(anchors)},
+             {"geojson", feature_collection(std::move(features))}},
             std::move(shape)};
 }
 } // namespace
@@ -444,15 +473,16 @@ Json reconstruct_evidence(const RoadGraph &g, const Json &input, const std::stri
     for (size_t i = 0; i < n; ++i) {
         options[i] = candidates(g, points[i]);
         if (options[i].empty() && points[i].confidence == 1)
-            return {{"error", "У обязательного наблюдения №" + std::to_string(points[i].input_index + 1) +
+            return {{"error", "У обязательного наблюдения №" +
+                                  std::to_string(points[i].input_index + 1) +
                                   " нет дороги в зоне поиска"}};
         matches[i].resize(options[i].size());
         pinned[i + 1] = pinned[i] + (points[i].confidence == 1);
-        penalty[i + 1] = penalty[i] - std::log1p(-std::min(.99,points[i].confidence));
+        penalty[i + 1] = penalty[i] - std::log1p(-std::min(.99, points[i].confidence));
     }
 
     Search search(g);
-    std::vector<std::pair<double,Ref>> finals;
+    std::vector<std::pair<double, Ref>> finals;
     for (size_t i = 1; i < n; ++i) {
         for (size_t j = 0; j < i; ++j) {
             if (pinned[j + 1] != pinned[i])
@@ -461,7 +491,8 @@ Json reconstruct_evidence(const RoadGraph &g, const Json &input, const std::stri
             for (size_t a = 0; a < options[j].size(); ++a) {
                 const auto &start = options[j][a];
                 const auto &prior = matches[j][a];
-                if (pinned[j] && std::all_of(prior.begin(), prior.end(), [](const auto &c) { return c.empty(); }))
+                if (pinned[j] && std::all_of(prior.begin(), prior.end(),
+                                             [](const auto &c) { return c.empty(); }))
                     continue;
                 for (size_t b = 0; b < options[i].size(); ++b) {
                     const auto &end = options[i][b];
@@ -471,18 +502,24 @@ Json reconstruct_evidence(const RoadGraph &g, const Json &input, const std::stri
                         auto &destination = matches[i][b][mode];
                         const double added = skipped + leg.cost + end.cost;
                         if (!pinned[j])
-                            retain(destination,{penalty[j] + start.cost + added, {j,a,first_point,0}, leg});
+                            retain(destination,
+                                   {penalty[j] + start.cost + added, {j, a, first_point, 0}, leg});
                         for (size_t m = 0; m < prior.size(); ++m) {
-                            const double change = (m != mode && m != static_cast<size_t>(Mode::Stop) &&
-                                                   leg.mode != Mode::Stop) ? .22 : 0;
+                            const double change =
+                                (m != mode && m != static_cast<size_t>(Mode::Stop) &&
+                                 leg.mode != Mode::Stop)
+                                    ? .22
+                                    : 0;
                             // A waypoint within a covered area does not start another passage.
                             auto next = leg;
-                            const double overlap = leg.continuing +
+                            const double overlap =
+                                leg.continuing +
                                 (m == static_cast<size_t>(Mode::Car) ? leg.continuing_car : 0.);
                             next.missed = std::max(0., leg.missed - overlap);
                             for (size_t r = 0; r < prior[m].size(); ++r)
-                                retain(destination,{prior[m][r].cost + added + change - overlap,
-                                                    {j,a,m,r}, next});
+                                retain(destination, {prior[m][r].cost + added + change - overlap,
+                                                     {j, a, m, r},
+                                                     next});
                         }
                     }
                 }
@@ -493,12 +530,15 @@ Json reconstruct_evidence(const RoadGraph &g, const Json &input, const std::stri
         for (size_t c = 0; c < matches[i].size(); ++c)
             for (size_t m = 0; m < matches[i][c].size(); ++m)
                 for (size_t r = 0; r < matches[i][c][m].size(); ++r)
-                    finals.push_back({matches[i][c][m][r].cost + penalty[n] - penalty[i + 1], {i,c,m,r}});
+                    finals.push_back(
+                        {matches[i][c][m][r].cost + penalty[n] - penalty[i + 1], {i, c, m, r}});
     }
     if (finals.empty())
-        return {{"error", "Нет согласованного маршрута по двум или более наблюдениям. Проверьте время, погрешность и обязательные точки."}};
+        return {{"error", "Нет согласованного маршрута по двум или более наблюдениям. Проверьте "
+                          "время, погрешность и обязательные точки."}};
 
-    std::stable_sort(finals.begin(), finals.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    std::stable_sort(finals.begin(), finals.end(),
+                     [](const auto &a, const auto &b) { return a.first < b.first; });
     std::vector<decltype(Result::shape)> shapes;
     Json variants = Json::array();
     for (const auto &[score, ref] : finals) {

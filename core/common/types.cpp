@@ -127,10 +127,11 @@ Json observation_json(const Observation &o) {
             {"meta", o.meta}};
 }
 Json config_json(const SimConfig &c) {
-    return {{"agents", c.agents},       {"days", c.days},           {"cameras", c.cameras},
-            {"seed", c.seed},           {"date", c.date},           {"noise", c.noise},
-            {"car_share", c.car_share}, {"detection", c.detection}, {"scenario", c.scenario},
-            {"max_transfers", c.max_transfers}};
+    return {{"agents", c.agents},       {"days", c.days},
+            {"cameras", c.cameras},     {"seed", c.seed},
+            {"date", c.date},           {"noise", c.noise},
+            {"car_share", c.car_share}, {"detection", c.detection},
+            {"scenario", c.scenario},   {"max_transfers", c.max_transfers}};
 }
 SimConfig parse_config(const Json &j) {
     SimConfig c;
@@ -143,9 +144,8 @@ SimConfig parse_config(const Json &j) {
     c.car_share = j.value("car_share", c.car_share);
     c.detection = j.value("detection", c.detection);
     c.scenario = j.value("scenario", c.scenario);
-    if (j.contains("max_transfers") &&
-        (!j.at("max_transfers").is_number_integer() || j.at("max_transfers") < 0 ||
-         j.at("max_transfers") > 6))
+    if (j.contains("max_transfers") && (!j.at("max_transfers").is_number_integer() ||
+                                        j.at("max_transfers") < 0 || j.at("max_transfers") > 6))
         throw std::invalid_argument("Число пересадок должно быть целым от 0 до 6");
     c.max_transfers = j.value("max_transfers", c.max_transfers);
     if (c.agents < 50 || c.agents > 50000 || c.days < 1 || c.days > 7 || c.cameras < 5 ||

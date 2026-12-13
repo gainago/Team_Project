@@ -174,7 +174,7 @@ TEST_F(AutomaticTest, BusAndRushHourUseTimeDependentSpeeds) {
     const auto peak = route();
     EXPECT_GT(peak["duration_s"].get<double>(), off_peak);
     data.observations[0].source_id = 6;
-    data.observations[0].meta = {{"mode","bus"}, {"validation","boarding"}};
+    data.observations[0].meta = {{"mode", "bus"}, {"validation", "boarding"}};
     data.observations[1].source_id = 5;
     const auto bus = route();
     ASSERT_EQ(bus["geojson"]["features"].size(), 1);
@@ -196,8 +196,8 @@ TEST_F(AutomaticTest, SubwayValidationsUseStationGraphEvenWithIntermediateCellFi
         o.edge_candidates.clear();
         o.source_id = 6;
     }
-    data.observations[0].meta = {{"mode","metro"}, {"validation","entry"}, {"station",0}};
-    data.observations[1].meta = {{"mode","metro"}, {"validation","exit"}, {"station",2}};
+    data.observations[0].meta = {{"mode", "metro"}, {"validation", "entry"}, {"station", 0}};
+    data.observations[1].meta = {{"mode", "metro"}, {"validation", "exit"}, {"station", 2}};
     data.observations[1].ts_ms = noon + 600000;
     Observation cell;
     cell.source_id = 5;

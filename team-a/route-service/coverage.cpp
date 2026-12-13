@@ -43,8 +43,7 @@ double miss_loss(const Observer &s, const std::vector<Point> &geometry, int64_t 
         const auto [x, y] = local(geometry[i - 1]);
         const auto [u, v] = local(geometry[i]);
         const double r = s.radius_m;
-        if (std::min(x, u) > r || std::max(x, u) < -r ||
-            std::min(y, v) > r || std::max(y, v) < -r)
+        if (std::min(x, u) > r || std::max(x, u) < -r || std::min(y, v) > r || std::max(y, v) < -r)
             continue;
         const double dx = u - x, dy = v - y;
         const double a = dx * dx + dy * dy, b = dx * x + dy * y;
@@ -55,9 +54,7 @@ double miss_loss(const Observer &s, const std::vector<Point> &geometry, int64_t 
         const double last = std::min(1., (-b + std::sqrt(det)) / a);
         if (first > last)
             continue;
-        const auto time = [&](double t) {
-            return std::lerp(ticks[i - 1], ticks[i], t) * seconds;
-        };
+        const auto time = [&](double t) { return std::lerp(ticks[i - 1], ticks[i], t) * seconds; };
         const double low = start - time(last), high = end - time(first);
         if (slack == 0) {
             if (low <= 0 && high > 0)

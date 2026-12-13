@@ -103,9 +103,8 @@ std::optional<TimedPath> surface(const RoadGraph &g, const Snap &a, const Snap &
         else if (last.edge == no_road)
             path.append(last.point, speed_kmh(TravelMode::Walk, 0, start));
     }
-    if (std::any_of(path.ids.begin(), path.ids.end(), [&](auto id) {
-            return !driveable(g.edges[id]);
-        }))
+    if (std::any_of(path.ids.begin(), path.ids.end(),
+                    [&](auto id) { return !driveable(g.edges[id]); }))
         return {};
     return path;
 }
@@ -150,8 +149,8 @@ struct Interval {
         std::vector<double> offsets;
         if (mode == "metro") {
             // A missing entrance or exit does not license a road path through the subway.
-            if (alternative || a.validation != "entry" || b.validation != "exit" ||
-                a.station < 0 || b.station < 0)
+            if (alternative || a.validation != "entry" || b.validation != "exit" || a.station < 0 ||
+                b.station < 0)
                 return {};
             const auto path = g.metro.path(a.station, b.station);
             if (path.stations.size() < 2)
@@ -184,7 +183,8 @@ struct Interval {
         leg.loss = std::max(0., leg.distance - direct) / scale +
                    std::max(0., leg.duration - elapsed) / tolerance;
         for (const auto *s : cameras) {
-            const auto loss = miss_loss(*s, leg.geometry, a.obs->ts_ms, b.obs->ts_ms, leg.duration, offsets);
+            const auto loss =
+                miss_loss(*s, leg.geometry, a.obs->ts_ms, b.obs->ts_ms, leg.duration, offsets);
             leg.missed += loss;
             if (loss && s->active_from < a.obs->ts_ms &&
                 meters(s->point, leg.geometry.front()) <= s->radius_m)
@@ -215,8 +215,9 @@ void retain(std::vector<Label> &labels, Label candidate) {
             return;
         labels.erase(same);
     }
-    const auto at = std::upper_bound(labels.begin(), labels.end(), candidate.loss,
-                                     [](double loss, const Label &item) { return loss < item.loss; });
+    const auto at =
+        std::upper_bound(labels.begin(), labels.end(), candidate.loss,
+                         [](double loss, const Label &item) { return loss < item.loss; });
     labels.insert(at, std::move(candidate));
     if (labels.size() > max_variants)
         labels.pop_back();
@@ -262,8 +263,8 @@ void advance(const RoadGraph &g, const Interval &interval, const Row &prior, Row
                 adjusted->loss -= overlap;
                 scored = std::move(adjusted);
             }
-            retain(next[j], {prev.loss + added - overlap, prev.shape * 1099511628211ULL ^ part,
-                             i, r, std::move(scored), roads});
+            retain(next[j], {prev.loss + added - overlap, prev.shape * 1099511628211ULL ^ part, i,
+                             r, std::move(scored), roads});
         }
     };
     for (size_t i = 0; i < a.size(); ++i) {
@@ -296,10 +297,17 @@ void advance(const RoadGraph &g, const Interval &interval, const Row &prior, Row
 
 Json describe(const RoadGraph &g, const Anchor &a, const Snap &snap) {
     const auto &o = *a.obs;
-    Json row = {{"ts", iso_time(o.ts_ms)}, {"ts_ms", o.ts_ms}, {"lat", o.lat}, {"lon", o.lon},
-                {"source_id", o.source_id}, {"device_id", o.device_id}, {"accuracy_m", o.accuracy_m},
-                {"p_detect", o.p_detect}, {"confidence", o.confidence},
-                {"snapped_lat", snap.position.point.lat}, {"snapped_lon", snap.position.point.lon}};
+    Json row = {{"ts", iso_time(o.ts_ms)},
+                {"ts_ms", o.ts_ms},
+                {"lat", o.lat},
+                {"lon", o.lon},
+                {"source_id", o.source_id},
+                {"device_id", o.device_id},
+                {"accuracy_m", o.accuracy_m},
+                {"p_detect", o.p_detect},
+                {"confidence", o.confidence},
+                {"snapped_lat", snap.position.point.lat},
+                {"snapped_lon", snap.position.point.lon}};
     if (!a.mode.empty()) {
         row["mode"] = a.mode;
         row["validation"] = a.validation;
@@ -339,20 +347,30 @@ Json assemble(const RoadGraph &g, const std::vector<Anchor> &obs, const Matrix &
         if (long_gap || !connected) {
             long_gaps += long_gap;
             unresolved += !connected;
-            gaps.push_back({{"from_ms", from.ts_ms}, {"to_ms", to.ts_ms}, {"elapsed_s", elapsed},
-                            {"resolved", connected}, {"duration_s", leg ? leg->duration : 0},
+            gaps.push_back({{"from_ms", from.ts_ms},
+                            {"to_ms", to.ts_ms},
+                            {"elapsed_s", elapsed},
+                            {"resolved", connected},
+                            {"duration_s", leg ? leg->duration : 0},
                             {"slack_s", std::max(0., elapsed - (leg ? leg->duration : 0))}});
         }
         if (!connected)
             continue;
-        const double reliability = from.geom_kind == GeomKind::Zone || to.geom_kind == GeomKind::Zone
-                                       ? .45 : .88;
+        const double reliability =
+            from.geom_kind == GeomKind::Zone || to.geom_kind == GeomKind::Zone ? .45 : .88;
         const double confidence = reliability * std::exp(-elapsed / 9000. - leg->missed);
-        Json properties = {{"from_ms", from.ts_ms}, {"to_ms", to.ts_ms}, {"ts", iso_time(to.ts_ms)},
-                           {"elapsed_s", elapsed}, {"duration_s", leg->duration},
-                           {"distance_m", leg->distance}, {"confidence", confidence},
-                           {"uncertain", long_gap || leg->duration > elapsed}, {"inferred", true},
-                           {"mode", leg->mode}, {"edge_ids", leg->edges}, {"miss_loss", leg->missed}};
+        Json properties = {{"from_ms", from.ts_ms},
+                           {"to_ms", to.ts_ms},
+                           {"ts", iso_time(to.ts_ms)},
+                           {"elapsed_s", elapsed},
+                           {"duration_s", leg->duration},
+                           {"distance_m", leg->distance},
+                           {"confidence", confidence},
+                           {"uncertain", long_gap || leg->duration > elapsed},
+                           {"inferred", true},
+                           {"mode", leg->mode},
+                           {"edge_ids", leg->edges},
+                           {"miss_loss", leg->missed}};
         if (leg->mode == "metro") {
             properties["lines"] = leg->lines;
             properties["transfers"] = leg->transfers;
@@ -360,18 +378,26 @@ Json assemble(const RoadGraph &g, const std::vector<Anchor> &obs, const Matrix &
         Json coordinates = Json::array();
         for (auto p : leg->geometry)
             coordinates.push_back(coordinate(p));
-        features.push_back({{"type", "Feature"}, {"properties", std::move(properties)},
-                            {"geometry", {{"type", "LineString"}, {"coordinates", std::move(coordinates)}}}});
+        features.push_back(
+            {{"type", "Feature"},
+             {"properties", std::move(properties)},
+             {"geometry", {{"type", "LineString"}, {"coordinates", std::move(coordinates)}}}});
         all_edges.insert(leg->edges.begin(), leg->edges.end());
         total += leg->distance;
         duration += leg->duration;
         weighted += leg->distance * confidence;
         missed += leg->missed;
     }
-    return {{"geojson", feature_collection(std::move(features))}, {"anchors", std::move(anchors)},
-            {"edge_ids", all_edges}, {"distance_m", total}, {"duration_s", duration},
-            {"score", final.loss}, {"confidence", total ? weighted / total : 0},
-            {"long_gaps", long_gaps}, {"unresolved", unresolved}, {"gaps", std::move(gaps)},
+    return {{"geojson", feature_collection(std::move(features))},
+            {"anchors", std::move(anchors)},
+            {"edge_ids", all_edges},
+            {"distance_m", total},
+            {"duration_s", duration},
+            {"score", final.loss},
+            {"confidence", total ? weighted / total : 0},
+            {"long_gaps", long_gaps},
+            {"unresolved", unresolved},
+            {"gaps", std::move(gaps)},
             {"miss_loss", missed}};
 }
 } // namespace
@@ -385,7 +411,8 @@ Json reconstruct(const Dataset &d, const RoadGraph &g, uint64_t entity, int64_t 
             const auto &o = d.observations[idx];
             if (o.ts_ms < from || o.ts_ms >= to)
                 continue;
-            if (o.geom_kind == GeomKind::Zone && !obs.empty() && o.ts_ms - obs.back().obs->ts_ms < 60000)
+            if (o.geom_kind == GeomKind::Zone && !obs.empty() &&
+                o.ts_ms - obs.back().obs->ts_ms < 60000)
                 continue;
             auto current = anchor(g, o);
             if (current.options.empty())
@@ -401,9 +428,10 @@ Json reconstruct(const Dataset &d, const RoadGraph &g, uint64_t entity, int64_t 
             if (!obs.empty()) {
                 const auto &prev = *obs.back().obs;
                 const auto elapsed = (o.ts_ms - prev.ts_ms) / 1000.;
-                const auto minimum = meters({o.lat, o.lon}, {prev.lat, prev.lon}) -
-                                     o.accuracy_m - prev.accuracy_m;
-                if (elapsed < 0 || (current.mode != "metro" && (elapsed == 0 || minimum > elapsed * 55))) {
+                const auto minimum =
+                    meters({o.lat, o.lon}, {prev.lat, prev.lon}) - o.accuracy_m - prev.accuracy_m;
+                if (elapsed < 0 ||
+                    (current.mode != "metro" && (elapsed == 0 || minimum > elapsed * 55))) {
                     ++rejected;
                     continue;
                 }

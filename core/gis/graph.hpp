@@ -31,7 +31,8 @@ inline bool walkable(const Edge &e) {
 }
 inline bool driveable(const Edge &e) {
     return e.road_class != "footway" && e.road_class != "steps" && e.road_class != "path" &&
-           e.road_class != "pedestrian" && e.road_class != "cycleway" && e.road_class != "bridleway";
+           e.road_class != "pedestrian" && e.road_class != "cycleway" &&
+           e.road_class != "bridleway";
 }
 struct Weight {
     double seconds{};

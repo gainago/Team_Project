@@ -21,7 +21,9 @@ class JourneyPlanner {
     JourneyPlanner(const RoadGraph &g, const std::vector<Observer> &observers,
                    uint32_t max_transfers, std::mt19937_64 &rng);
     std::optional<Journey> plan(Traveller start, uint32_t to, bool refuel);
-    size_t bus_observer(uint32_t node) const { return stops_.at(node); }
+    size_t bus_observer(uint32_t node) const {
+        return stops_.at(node);
+    }
 
   private:
     const RoadGraph &g_;

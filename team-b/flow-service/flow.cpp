@@ -295,8 +295,9 @@ Json evaluate(const Dataset &d, const RoadGraph &g) {
             ++correct_links;
     }
     const std::string split = d.config.days < 5 ? "Разведочная оценка: менее 5 суток"
-                              : d.config.days == 5 ? "Тестовые сутки 5"
-                                                   : "Тестовые сутки 5–" + std::to_string(d.config.days);
+                              : d.config.days == 5
+                                  ? "Тестовые сутки 5"
+                                  : "Тестовые сутки 5–" + std::to_string(d.config.days);
     return {
         {"split", split},
         {"test_from", iso_time(test_start)},

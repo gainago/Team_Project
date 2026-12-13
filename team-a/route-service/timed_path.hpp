@@ -46,10 +46,10 @@ struct PathSamples {
             samples[i] = points.back();
             while (j + 1 < points.size()) {
                 const auto a = points[j], b = points[j + 1];
-                const auto segment = meters(a,b);
+                const auto segment = meters(a, b);
                 if (segment > 0 && before + segment >= target) {
                     const double ratio = (target - before) / segment;
-                    samples[i] = {std::lerp(a.lat,b.lat,ratio), std::lerp(a.lon,b.lon,ratio)};
+                    samples[i] = {std::lerp(a.lat, b.lat, ratio), std::lerp(a.lon, b.lon, ratio)};
                     break;
                 }
                 before += segment;

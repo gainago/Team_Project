@@ -50,8 +50,8 @@ bool JourneyPlanner::road(Journey &j, uint32_t to, Mode mode, double limit_m) {
         const auto &edge = g_.edges[id];
         if (mode == Mode::Walk ? !walkable(edge) : !driveable(edge))
             return false;
-        const int64_t duration = std::max(1LL, std::llround(
-            1000 * travel_seconds(mode, edge.speed, edge.length, time)));
+        const int64_t duration =
+            std::max(1LL, std::llround(1000 * travel_seconds(mode, edge.speed, edge.length, time)));
         j.steps.push_back({0, id, time, time + duration, mode, 0, j.legs, edge.src, edge.dst});
         time += duration;
         j.distance_m += edge.length;

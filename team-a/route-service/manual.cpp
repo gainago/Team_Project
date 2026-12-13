@@ -1,5 +1,5 @@
-#include "route.hpp"
 #include "common/travel.hpp"
+#include "route.hpp"
 #include <limits>
 #include <regex>
 
@@ -36,7 +36,8 @@ std::vector<KnownPosition> read_positions(const Json &input) {
             throw std::invalid_argument("Укажите дату и время ISO 8601 с часовым поясом");
         points.push_back({p, parse_time(time)});
     }
-    std::sort(points.begin(), points.end(), [](const auto &a, const auto &b) { return a.time < b.time; });
+    std::sort(points.begin(), points.end(),
+              [](const auto &a, const auto &b) { return a.time < b.time; });
     for (size_t i = 1; i < points.size(); ++i)
         if (points[i].time == points[i - 1].time)
             throw std::invalid_argument("У каждой опорной точки должно быть своё время");
@@ -100,9 +101,13 @@ Json leg_feature(const RoadGraph &g, const EdgePosition &a, const EdgePosition &
         geometry.push_back(geometry.front());
     return {{"type", "Feature"},
             {"geometry", {{"type", "LineString"}, {"coordinates", std::move(geometry)}}},
-            {"properties", {{"edge_ids", edges}, {"distance_m", leg.distance_m},
-                            {"duration_s", leg.duration_s}, {"from_ms", from.time},
-                            {"to_ms", to.time}, {"inferred", true}}}};
+            {"properties",
+             {{"edge_ids", edges},
+              {"distance_m", leg.distance_m},
+              {"duration_s", leg.duration_s},
+              {"from_ms", from.time},
+              {"to_ms", to.time},
+              {"inferred", true}}}};
 }
 } // namespace
 
@@ -138,18 +143,17 @@ Json reconstruct_manual(const RoadGraph &g, const Json &input) {
                     match = {cost, j, std::move(*leg)};
             }
         }
-        if (std::none_of(matches[i].begin(), matches[i].end(), [](const Match &m) {
-                return std::isfinite(m.cost.first);
-            }))
-            return {{"error", "Между точками " + std::to_string(i) + " и " +
-                                  std::to_string(i + 1) +
+        if (std::none_of(matches[i].begin(), matches[i].end(),
+                         [](const Match &m) { return std::isfinite(m.cost.first); }))
+            return {{"error", "Между точками " + std::to_string(i) + " и " + std::to_string(i + 1) +
                                   " нет пути, достижимого за указанное время"}};
     }
 
     std::vector<size_t> chosen(points.size());
-    chosen.back() = std::min_element(matches.back().begin(), matches.back().end(),
-                                    [](const Match &a, const Match &b) { return a.cost < b.cost; }) -
-                    matches.back().begin();
+    chosen.back() =
+        std::min_element(matches.back().begin(), matches.back().end(),
+                         [](const Match &a, const Match &b) { return a.cost < b.cost; }) -
+        matches.back().begin();
     for (size_t i = points.size() - 1; i > 0; --i)
         chosen[i - 1] = matches[i][chosen[i]].previous;
     Json anchors = Json::array(), features = Json::array();
@@ -157,19 +161,26 @@ Json reconstruct_manual(const RoadGraph &g, const Json &input) {
     for (size_t i = 0; i < points.size(); ++i) {
         const auto &p = points[i];
         const auto &snap = positions[i][chosen[i]];
-        anchors.push_back({{"ts", iso_time(p.time)}, {"ts_ms", p.time}, {"lat", p.point.lat},
-                           {"lon", p.point.lon}, {"snapped_lat", snap.point.lat},
-                           {"snapped_lon", snap.point.lon}, {"snap_distance_m", meters(p.point, snap.point)}});
+        anchors.push_back({{"ts", iso_time(p.time)},
+                           {"ts_ms", p.time},
+                           {"lat", p.point.lat},
+                           {"lon", p.point.lon},
+                           {"snapped_lat", snap.point.lat},
+                           {"snapped_lon", snap.point.lon},
+                           {"snap_distance_m", meters(p.point, snap.point)}});
         if (i > 0) {
             const auto &leg = matches[i][chosen[i]].leg;
-            features.push_back(leg_feature(g, positions[i - 1][chosen[i - 1]], snap, leg,
-                                           points[i - 1], p));
+            features.push_back(
+                leg_feature(g, positions[i - 1][chosen[i - 1]], snap, leg, points[i - 1], p));
             distance += leg.distance_m;
             duration += leg.duration_s;
         }
     }
-    return {{"mode", "manual"}, {"traffic_model", "synthetic"},
+    return {{"mode", "manual"},
+            {"traffic_model", "synthetic"},
             {"geojson", feature_collection(std::move(features))},
-            {"anchors", std::move(anchors)}, {"distance_m", distance}, {"duration_s", duration}};
+            {"anchors", std::move(anchors)},
+            {"distance_m", distance},
+            {"duration_s", duration}};
 }
 } // namespace trassa

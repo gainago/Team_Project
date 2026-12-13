@@ -79,10 +79,11 @@ TEST_F(NetworkTest, SpatialIndexFindsKnownRoad) {
     EXPECT_NE(h3_cell(p, 9), h3_cell(p, 7));
 }
 TEST_F(NetworkTest, ManualRouteSortsPointsAndClipsRoadGeometry) {
-    auto route = reconstruct_manual(graph, Json::array({
-        {{"lat", 55.60}, {"lon", 37.6919}, {"at", "2026-10-14T00:01:00+03:00"}},
-        {{"lat", 55.60}, {"lon", 37.6907}, {"at", "2026-10-13T23:59:00+03:00"}},
-    }));
+    auto route = reconstruct_manual(
+        graph, Json::array({
+                   {{"lat", 55.60}, {"lon", 37.6919}, {"at", "2026-10-14T00:01:00+03:00"}},
+                   {{"lat", 55.60}, {"lon", 37.6907}, {"at", "2026-10-13T23:59:00+03:00"}},
+               }));
     ASSERT_FALSE(route.contains("error")) << route.dump();
     ASSERT_EQ(route["anchors"].size(), 2);
     EXPECT_EQ(route["anchors"][0]["ts_ms"], parse_time("2026-10-13T23:59:00+03:00"));
@@ -107,11 +108,33 @@ TEST_F(NetworkTest, ManualRouteRejectsImpossibleMovementAndDuplicateTimes) {
 }
 TEST_F(NetworkTest, EvidenceRouteChoosesModesAndSkipsAnUnreliableObservation) {
     auto points = Json::array({
-        {{"lat",55.600}, {"lon",37.6902}, {"at","2026-10-13T10:00:00+03:00"}, {"confidence",1.0}, {"accuracy_m",5}},
-        {{"lat",55.600}, {"lon",37.6925}, {"at","2026-10-13T10:01:45+03:00"}, {"confidence",1.0}, {"accuracy_m",5}},
-        {{"lat",55.600}, {"lon",37.6925}, {"at","2026-10-13T10:03:45+03:00"}, {"source","fuel"}, {"confidence",.98}, {"accuracy_m",5}},
-        {{"lat",55.606}, {"lon",37.6900}, {"at","2026-10-13T10:03:46+03:00"}, {"source","cell"}, {"confidence",.15}, {"accuracy_m",25}},
-        {{"lat",55.606}, {"lon",37.6990}, {"at","2026-10-13T10:05:15+03:00"}, {"confidence",1.0}, {"accuracy_m",5}},
+        {{"lat", 55.600},
+         {"lon", 37.6902},
+         {"at", "2026-10-13T10:00:00+03:00"},
+         {"confidence", 1.0},
+         {"accuracy_m", 5}},
+        {{"lat", 55.600},
+         {"lon", 37.6925},
+         {"at", "2026-10-13T10:01:45+03:00"},
+         {"confidence", 1.0},
+         {"accuracy_m", 5}},
+        {{"lat", 55.600},
+         {"lon", 37.6925},
+         {"at", "2026-10-13T10:03:45+03:00"},
+         {"source", "fuel"},
+         {"confidence", .98},
+         {"accuracy_m", 5}},
+        {{"lat", 55.606},
+         {"lon", 37.6900},
+         {"at", "2026-10-13T10:03:46+03:00"},
+         {"source", "cell"},
+         {"confidence", .15},
+         {"accuracy_m", 25}},
+        {{"lat", 55.606},
+         {"lon", 37.6990},
+         {"at", "2026-10-13T10:05:15+03:00"},
+         {"confidence", 1.0},
+         {"accuracy_m", 5}},
     });
     const auto route = reconstruct_evidence(graph, points, "auto");
     ASSERT_FALSE(route.contains("error")) << route.dump();
@@ -129,8 +152,8 @@ TEST_F(NetworkTest, EvidenceRouteChoosesModesAndSkipsAnUnreliableObservation) {
 }
 TEST_F(NetworkTest, EvidenceRouteValidatesReliabilityAndSupportsSimultaneousReports) {
     auto points = Json::array({
-        {{"lat",55.60}, {"lon",37.691}, {"at","2026-10-13T10:00:00+03:00"}, {"confidence",1.0}},
-        {{"lat",55.60}, {"lon",37.691}, {"at","2026-10-13T07:00:00Z"}, {"confidence",1.0}},
+        {{"lat", 55.60}, {"lon", 37.691}, {"at", "2026-10-13T10:00:00+03:00"}, {"confidence", 1.0}},
+        {{"lat", 55.60}, {"lon", 37.691}, {"at", "2026-10-13T07:00:00Z"}, {"confidence", 1.0}},
     });
     const auto route = reconstruct_evidence(graph, points, "auto");
     ASSERT_FALSE(route.contains("error"));
@@ -319,7 +342,7 @@ TEST_F(NetworkTest, ASourceHasIndependentErrorDetectionAndIdentificationConfiden
     std::mt19937_64 rng(7);
     auto camera = place_observers(graph, 1, rng, .15).front();
     camera.error_rate = .03;
-    const Json raw{{"plate","SYN-123"}, {"ts_local","2026-10-13 12:00:00"}};
+    const Json raw{{"plate", "SYN-123"}, {"ts_local", "2026-10-13 12:00:00"}};
     const auto low = mapping.apply(raw, camera, "a");
     camera.p_detect = .99;
     const auto high = mapping.apply(raw, camera, "b");
@@ -335,22 +358,37 @@ TEST_F(NetworkTest, ASourceHasIndependentErrorDetectionAndIdentificationConfiden
 }
 
 TEST_F(NetworkTest, AZoneIsNotAnAnchorAndOnePassIsCountedOnlyOnce) {
-    auto points = Json::array({
-        {{"lat",55.6},{"lon",37.6907},{"at","2026-10-13T10:00:00+03:00"},{"confidence",1},{"accuracy_m",5}},
-        {{"lat",55.6},{"lon",37.6915},{"at","2026-10-13T10:01:00+03:00"},{"confidence",1},{"accuracy_m",5}},
-        {{"lat",55.6},{"lon",37.6923},{"at","2026-10-13T10:02:00+03:00"},{"confidence",1},{"accuracy_m",5}}
-    });
+    auto points = Json::array({{{"lat", 55.6},
+                                {"lon", 37.6907},
+                                {"at", "2026-10-13T10:00:00+03:00"},
+                                {"confidence", 1},
+                                {"accuracy_m", 5}},
+                               {{"lat", 55.6},
+                                {"lon", 37.6915},
+                                {"at", "2026-10-13T10:01:00+03:00"},
+                                {"confidence", 1},
+                                {"accuracy_m", 5}},
+                               {{"lat", 55.6},
+                                {"lon", 37.6923},
+                                {"at", "2026-10-13T10:02:00+03:00"},
+                                {"confidence", 1},
+                                {"accuracy_m", 5}}});
     const auto base = reconstruct_evidence(graph, points, "car");
     ASSERT_FALSE(base.contains("error"));
-    auto &zone = points.emplace_back(Json{
-        {"detected",false},{"source","camera"},{"p_detect",.9},{"radius_m",10},
-        {"lat",55.6},{"lon",37.6915},{"at","2026-10-13T10:00:00+03:00"},
-        {"until","2026-10-13T10:02:00+03:00"}});
+    auto &zone = points.emplace_back(Json{{"detected", false},
+                                          {"source", "camera"},
+                                          {"p_detect", .9},
+                                          {"radius_m", 10},
+                                          {"lat", 55.6},
+                                          {"lon", 37.6915},
+                                          {"at", "2026-10-13T10:00:00+03:00"},
+                                          {"until", "2026-10-13T10:02:00+03:00"}});
     auto penalized = reconstruct_evidence(graph, points, "car");
     ASSERT_FALSE(penalized.contains("error"));
     EXPECT_EQ(penalized["anchors"].size(), 3);
     EXPECT_NEAR(penalized["miss_loss"].get<double>(), -std::log(.1), 1e-6);
-    EXPECT_NEAR(penalized["score"].get<double>() - base["score"].get<double>(), -std::log(.1), 1e-6);
+    EXPECT_NEAR(penalized["score"].get<double>() - base["score"].get<double>(), -std::log(.1),
+                1e-6);
     EXPECT_EQ(reconstruct_evidence(graph, points, "walk")["miss_loss"], 0);
     zone["p_detect"] = 0;
     EXPECT_EQ(reconstruct_evidence(graph, points, "car"), base);
@@ -373,8 +411,8 @@ TEST(Coverage, ChecksTheTimeOfCrossingInsideAnEdgeAndUnknownDeparture) {
     zone.point = {55.6, 37.695};
     zone.radius_m = 5;
     zone.p_detect = .8;
-    const std::vector<Point> line{{55.6,37.690}, {55.6,37.700}, {55.6,37.710}};
-    const std::vector<double> offsets{0,80,100};
+    const std::vector<Point> line{{55.6, 37.690}, {55.6, 37.700}, {55.6, 37.710}};
+    const std::vector<double> offsets{0, 80, 100};
     zone.active_from = 20000;
     zone.active_to = 30000;
     EXPECT_EQ(miss_loss(zone, line, 0, 100000, 100, offsets), 0);
@@ -391,18 +429,24 @@ TEST(Coverage, ChecksTheTimeOfCrossingInsideAnEdgeAndUnknownDeparture) {
 
 TEST_F(NetworkTest, StrictWeightedAndShortestAgreeWhenPeakStartsBetweenEdges) {
     const auto start = parse_time("2026-10-13T06:59:55+03:00");
-    auto points = Json::array({
-        {{"lat",55.6},{"lon",37.69},{"at","2026-10-13T06:59:55+03:00"},{"confidence",1},{"accuracy_m",5}},
-        {{"lat",55.6},{"lon",37.696},{"at","2026-10-13T07:01:55+03:00"},{"confidence",1},{"accuracy_m",5}}
-    });
-    const auto ids = graph.path(0,2);
+    auto points = Json::array({{{"lat", 55.6},
+                                {"lon", 37.69},
+                                {"at", "2026-10-13T06:59:55+03:00"},
+                                {"confidence", 1},
+                                {"accuracy_m", 5}},
+                               {{"lat", 55.6},
+                                {"lon", 37.696},
+                                {"at", "2026-10-13T07:01:55+03:00"},
+                                {"confidence", 1},
+                                {"accuracy_m", 5}}});
+    const auto ids = graph.path(0, 2);
     ASSERT_EQ(ids.size(), 2);
     const double expected = graph.edges[ids[0]].length * 3.6 / (50 * .92) +
                             graph.edges[ids[1]].length * 3.6 / (50 * .60);
     const auto summary = graph.route_json(ids, start);
     EXPECT_NEAR(summary["properties"]["duration_s"].get<double>(), expected, .001);
-    for (const auto &result : {reconstruct_manual(graph, points),
-                               reconstruct_evidence(graph, points, "car")}) {
+    for (const auto &result :
+         {reconstruct_manual(graph, points), reconstruct_evidence(graph, points, "car")}) {
         ASSERT_FALSE(result.contains("error"));
         EXPECT_NEAR(result["duration_s"].get<double>(), expected, .001);
         EXPECT_EQ(result.at("traffic_model"), "synthetic");

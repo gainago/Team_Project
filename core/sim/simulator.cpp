@@ -88,11 +88,10 @@ std::vector<Observer> place_observers(const RoadGraph &g, uint32_t cameras, std:
             double radius = type == "airport" ? 3000 : type == "store" ? 180 : 120;
             if (type == "transit") {
                 // Keep a spatial sample across the polygon, excluding metro stations.
-                bool station = std::any_of(g.metro.stations.begin(), g.metro.stations.end(),
-                                           [&](const auto &s) {
-                                               return poi.at("name") == s.name ||
-                                                      meters(point, s.point) < 30;
-                                           });
+                bool station = std::any_of(
+                    g.metro.stations.begin(), g.metro.stations.end(), [&](const auto &s) {
+                        return poi.at("name") == s.name || meters(point, s.point) < 30;
+                    });
                 if (station || meters(point, g.nodes[g.nearest_node(point)].point) > radius ||
                     !stop_grid.emplace(int(point.lat * 250), int(point.lon * 150)).second)
                     continue;
@@ -164,7 +163,9 @@ std::shared_ptr<Dataset> simulate(const RoadGraph &g, const MappingEngine &mappi
         if (s.type == "fuel" || s.type == "store" || s.type == "airport") {
             auto node = g.nearest_node(s.point);
             if (meters(g.nodes[node].point, s.point) <= s.radius_m) {
-                auto &places = s.type == "fuel" ? fuel_stations : s.type == "store" ? stores : airports;
+                auto &places = s.type == "fuel"    ? fuel_stations
+                               : s.type == "store" ? stores
+                                                   : airports;
                 places.emplace(node, i);
             }
         }
@@ -255,7 +256,10 @@ std::shared_ptr<Dataset> simulate(const RoadGraph &g, const MappingEngine &mappi
         if (!journey || journey->end.available >= d->end)
             return;
         people[agent] = journey->end;
-        people[agent].available += (activity == "fuel" ? 15 : activity == "delivery" ? 10 : 30) * 60000;
+        people[agent].available += (activity == "fuel"       ? 15
+                                    : activity == "delivery" ? 10
+                                                             : 30) *
+                                   60000;
 
         ++trip;
         auto capture = [&](size_t wi, int64_t when, size_t step, const char *validation = "") {
@@ -266,15 +270,17 @@ std::shared_ptr<Dataset> simulate(const RoadGraph &g, const MappingEngine &mappi
             const auto offset_ms = std::llround((error(s.sigma_t) + s.skew_s) * 1000);
             Json raw = mapping.native_record(a, s, when + offset_ms, noise);
             if (s.type == "camera")
-                raw["speed_kmh"] = std::round(speed_kmh(trace.mode, g.edges[trace.edge].speed,
-                                                        trace.enter) * 10) / 10;
+                raw["speed_kmh"] =
+                    std::round(speed_kmh(trace.mode, g.edges[trace.edge].speed, trace.enter) * 10) /
+                    10;
             if (s.type == "transit") {
                 raw["mode"] = s.station >= 0 ? "metro" : "bus";
                 raw["validation"] = validation;
                 if (s.station >= 0)
                     raw["station"] = s.station;
             }
-            const auto native = std::to_string(trip) + ":" + std::to_string(step) + ":" + validation;
+            const auto native =
+                std::to_string(trip) + ":" + std::to_string(step) + ":" + validation;
             try {
                 auto o = mapping.apply(raw, s, native);
                 if (o.ts_ms < d->start || o.ts_ms >= d->end)
@@ -341,7 +347,8 @@ std::shared_ptr<Dataset> simulate(const RoadGraph &g, const MappingEngine &mappi
         if (activity == "airport" && airports.contains(to))
             capture(airports.at(to), journey->end.available, steps.size() - 1);
     };
-    const auto airport = airports.empty() ? g.nearest_node({55.414, 37.900}) : airports.begin()->first;
+    const auto airport =
+        airports.empty() ? g.nearest_node({55.414, 37.900}) : airports.begin()->first;
     progress(0.12, "Суточные цепочки и пересадки");
     for (uint32_t day = 0; day < c.days; ++day) {
         std::tm tm{};

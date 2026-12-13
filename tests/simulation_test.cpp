@@ -41,7 +41,8 @@ class SimulationTest : public testing::Test {
         graph.load(file.string());
         std::filesystem::remove(file);
         graph.places = {{"residential", Json::array({point(0)})},
-                        {"employment", Json::array({point(18)})}, {"pois", pois}};
+                        {"employment", Json::array({point(18)})},
+                        {"pois", pois}};
         Json stations = Json::array();
         for (int i : {4, 10, 14}) {
             auto station = point(i);

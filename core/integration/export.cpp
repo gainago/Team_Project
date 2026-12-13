@@ -69,7 +69,8 @@ ExportFile export_native(const Dataset &d, uint32_t source) {
             }
             if (source == 6)
                 for (const auto &key : {"mode", "validation", "station"})
-                    out << delimiter << (r.contains(key) ? quote_csv(field(r, key), delimiter) : "");
+                    out << delimiter
+                        << (r.contains(key) ? quote_csv(field(r, key), delimiter) : "");
             out << '\n';
         } else
             out << r.dump() << '\n';

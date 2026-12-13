@@ -113,7 +113,9 @@ EdgePosition RoadGraph::position_on_edge(Point p, uint64_t id) const {
     double offset = meters(a, b) * projection.fraction;
     for (size_t i = 0; i < projection.segment; ++i)
         offset += meters(edge.geometry[i], edge.geometry[i + 1]);
-    return {id, projection.segment, std::min(offset, edge.length),
+    return {id,
+            projection.segment,
+            std::min(offset, edge.length),
             {std::lerp(a.lat, b.lat, projection.fraction),
              std::lerp(a.lon, b.lon, projection.fraction)}};
 }
@@ -301,11 +303,14 @@ Json RoadGraph::route_json(const std::vector<uint64_t> &ids, int64_t at_ms) cons
             c.push_back(coordinate(p));
         sec += travel_seconds(TravelMode::Car, e.speed, e.length, at_ms + std::llround(sec * 1000));
     }
-    return {
-        {"type", "Feature"},
-        {"geometry", {{"type", "LineString"}, {"coordinates", c}}},
-        {"properties", {{"edge_ids", ids}, {"distance_m", path_length(ids)}, {"duration_s", sec},
-                        {"traffic_model", "synthetic"}, {"from_ms", at_ms}}}};
+    return {{"type", "Feature"},
+            {"geometry", {{"type", "LineString"}, {"coordinates", c}}},
+            {"properties",
+             {{"edge_ids", ids},
+              {"distance_m", path_length(ids)},
+              {"duration_s", sec},
+              {"traffic_model", "synthetic"},
+              {"from_ms", at_ms}}}};
 }
 std::vector<uint64_t> RoadGraph::resolve(const Json &s) const {
     std::set<uint64_t> out;
