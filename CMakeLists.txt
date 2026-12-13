@@ -21,6 +21,7 @@ add_library(trassa_core
     core/integration/linker.cpp
     core/integration/export.cpp
     core/sim/simulator.cpp
+    core/sim/journey.cpp
     team-a/route-service/route.cpp
     team-a/route-service/manual.cpp
     team-a/route-service/evidence.cpp
