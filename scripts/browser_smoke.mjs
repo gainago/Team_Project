@@ -6,7 +6,7 @@ const browser=await chromium.launch({executablePath:process.env.TRASSA_CHROMIUM,
 const page=await browser.newPage({viewport:{width:1440,height:1100},locale:'ru-RU'});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(120000);
 try {
- await page.goto('http://127.0.0.1:8080');
+ await page.goto(process.env.TRASSA_BASE_URL || 'http://127.0.0.1:8080');
  await page.waitForFunction(()=>document.getElementById('metric-observations').textContent!=='—',null,{timeout:180000});
  await page.waitForFunction(()=>!document.getElementById('result-people').textContent.startsWith('—'));
  await page.screenshot({path:'.cache/trassa-desktop.png',fullPage:true});console.log('PASS: flow dashboard, data and screenshot');
