@@ -99,6 +99,7 @@ TEST_F(SimulationTest, ConnectedTripsRespectParkingAndTransferBudget) {
         config.max_transfers = limit;
         const auto d = run();
         std::map<uint64_t, uint32_t> location, parked;
+        std::map<uint64_t, int64_t> available;
         for (const auto &a : d->agents) {
             location[a.entity] = a.home;
             if (a.owns_car)
@@ -107,6 +108,9 @@ TEST_F(SimulationTest, ConnectedTripsRespectParkingAndTransferBudget) {
         std::map<uint32_t, std::set<uint32_t>> rides;
         std::map<uint32_t, std::set<Mode>> modes;
         for (const auto &t : d->truth) {
+            EXPECT_GE(t.enter, available[t.agent]);
+            EXPECT_GT(t.exit, t.enter);
+            available[t.agent] = t.exit;
             auto node = [&](uint32_t x) {
                 return t.mode == Mode::Metro ? graph.metro.stations.at(x).node : x;
             };
@@ -144,6 +148,40 @@ TEST_F(SimulationTest, ConnectedTripsRespectParkingAndTransferBudget) {
             return trip.second.contains(Mode::Walk) && trip.second.size() > 1;
         }));
     }
+}
+
+TEST_F(SimulationTest, DriverWalksBackToTheExactParkingNodeBeforeLeaving) {
+    std::mt19937_64 rng(42);
+    JourneyPlanner planner(graph, {}, 0, rng);
+    Traveller traveller{0, parse_time("2026-10-13T08:00:00+03:00"), 0};
+    const auto outbound = planner.plan(traveller, 2, true);
+    ASSERT_TRUE(outbound);
+    ASSERT_EQ(outbound->end.parked, 2U);
+
+    // The car stays at the station while the owner walks away.
+    traveller = outbound->end;
+    traveller.node = 3;
+    traveller.available += 86400000;
+    const auto back = planner.plan(traveller, 0, true);
+    ASSERT_TRUE(back);
+    ASSERT_GE(back->steps.size(), 2U);
+    EXPECT_EQ(back->steps[0].mode, Mode::Walk);
+    EXPECT_EQ(back->steps[0].from_node, 3U);
+    EXPECT_EQ(back->steps[0].to_node, 2U);
+    EXPECT_EQ(back->steps[1].mode, Mode::Car);
+    EXPECT_EQ(back->steps[1].from_node, 2U);
+    EXPECT_EQ(back->steps[1].enter, back->steps[0].exit);
+    EXPECT_EQ(back->end.parked, 0U);
+    EXPECT_EQ(back->boardings, 1U);
+
+    // Proximity alone does not grant access if the approach is not walkable.
+    graph.edges.at(graph.path(3, 2).front()).road_class = "motorway";
+    EXPECT_FALSE(planner.plan(traveller, 0, true));
+    const auto taxi = planner.plan(traveller, 0, false);
+    ASSERT_TRUE(taxi);
+    EXPECT_EQ(taxi->end.parked, 2U);
+    EXPECT_TRUE(std::all_of(taxi->steps.begin(), taxi->steps.end(),
+                            [](const Trace &t) { return t.mode == Mode::Taxi; }));
 }
 
 TEST_F(SimulationTest, TaxiAndTransitNeverIdentifyAPassengerByPlateOrFuel) {
