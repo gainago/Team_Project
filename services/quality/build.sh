@@ -33,3 +33,8 @@ compile() {
 compile -d "$BUILD/classes" src/Metrics.scala
 compile -d "$BUILD/tests" test/MetricsTest.scala
 java -cp "$BUILD/tests:$BUILD/classes:$scala_lib" trassa.MetricsTest
+
+cp="$BUILD/classes:$scala_lib:$JARS/gson.jar"
+javac --release 21 -encoding UTF-8 -cp "$cp" -d "$BUILD/classes" src/Quality.java
+javac --release 21 -encoding UTF-8 -cp "$cp" -d "$BUILD/tests" test/QualityTest.java
+java -ea -cp "$BUILD/tests:$cp" trassa.QualityTest
