@@ -507,3 +507,13 @@ TEST(Quality, MissingDenominatorsAndZeroTruthAreNotPerfectScores) {
     EXPECT_TRUE(result["scores"][0]["error"].is_null());
     EXPECT_EQ(result["scores"][0]["covered"], true);
 }
+
+TEST(Analytics, NativeAndServiceContractsShareTheSameExamples) {
+    std::ifstream input(std::string(TRASSA_SOURCE_DIR) + "/tests/analytics_cases.json");
+    ASSERT_TRUE(input);
+    const auto examples = Json::parse(input);
+    for (const auto &example : examples.at("flow"))
+        EXPECT_EQ(estimate_flow(example.at("input")), example.at("expected")) << example.at("name");
+    for (const auto &example : examples.at("quality"))
+        EXPECT_EQ(score_quality(example.at("input")), example.at("expected")) << example.at("name");
+}
