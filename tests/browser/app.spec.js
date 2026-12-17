@@ -41,6 +41,11 @@ test('flows, maps, role restrictions, route reconstruction and observer search',
   await page.locator('[data-view="observers"]').click();await page.fill('#observer-search','CAM-');
   await expect(page.locator('.observer-card').first()).toBeVisible();await page.locator('.observer-card').first().click();await expect(page.locator('#observer-detail')).toBeVisible();
   await page.locator('#generate-top').click();await expect(page.locator('#generator')).toBeVisible();await expect(page.locator('#generator-role-note')).toBeVisible();
+  await expect(page.locator('[data-scenario="rush"]')).toContainText('Утренние поездки');
+  await page.locator('#gen-transfers').fill('6');
+  await expect(page.locator('#transfers-output')).toHaveText('6');
+  await page.locator('#gen-transfers').fill('0');
+  await expect(page.locator('#transfers-output')).toHaveText('0');
   await page.keyboard.press('Escape');await expect(page.locator('#generator')).toBeHidden();
   await page.locator('[data-view="quality"]').click();await expect(page.locator('#quality-access')).toBeVisible();
   await page.selectOption('#role','manager');await expect(page.locator('#quality-content')).toBeVisible();
