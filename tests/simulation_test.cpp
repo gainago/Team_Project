@@ -95,7 +95,7 @@ TEST_F(SimulationTest, MetroConnectsStationsEvenWithoutRoadConnection) {
 }
 
 TEST_F(SimulationTest, ConnectedTripsRespectParkingAndTransferBudget) {
-    for (uint32_t limit : {0, 1, 3}) {
+    for (uint32_t limit : {0, 1, 2, 3, 6}) {
         config.max_transfers = limit;
         const auto d = run();
         std::map<uint64_t, uint32_t> location, parked;
@@ -147,6 +147,97 @@ TEST_F(SimulationTest, ConnectedTripsRespectParkingAndTransferBudget) {
         EXPECT_TRUE(std::any_of(modes.begin(), modes.end(), [](const auto &trip) {
             return trip.second.contains(Mode::Walk) && trip.second.size() > 1;
         }));
+    }
+}
+
+TEST_F(SimulationTest, LongTripsCanCombineSurfaceRidesAndCollectAParkedCar) {
+    // No metro. A car left halfway down the road must first be reached by
+    // another mode. Bus stops are deliberately offset from some transfer points.
+    graph.metro = {};
+    std::vector<Observer> stops;
+    for (uint32_t node = 0; node <= 18; node += 3) {
+        Observer stop;
+        stop.type = "transit";
+        stop.point = graph.nodes[node].point;
+        stop.radius_m = 10;
+        stops.push_back(stop);
+    }
+    std::mt19937_64 rng(42);
+    JourneyPlanner planner(graph, stops, 6, rng);
+    const Traveller start{0, parse_time("2026-10-13T08:00:00+03:00"), 9};
+    bool picked_up = false, mixed = false;
+    std::set<uint32_t> changes;
+    for (int attempt = 0; attempt < 256; ++attempt) {
+        const auto trip = planner.plan(start, 18, false);
+        ASSERT_TRUE(trip);
+        EXPECT_EQ(trip->end.node, 18U);
+        auto parked = start.parked;
+        std::vector<Mode> rides;
+        const Trace *previous = nullptr;
+        for (const auto &step : trip->steps) {
+            if (previous) {
+                EXPECT_EQ(previous->to_node, step.from_node);
+                EXPECT_LE(previous->exit, step.enter);
+                if (previous->mode == Mode::Walk && step.mode == Mode::Walk)
+                    EXPECT_NE(previous->from_node, step.to_node);
+            }
+            if (step.mode == Mode::Car) {
+                EXPECT_EQ(parked, step.from_node);
+                parked = step.to_node;
+                picked_up = true;
+            }
+            if (step.mode != Mode::Walk && (!previous || previous->leg != step.leg)) {
+                if (!rides.empty() && rides.back() == step.mode)
+                    EXPECT_EQ(step.mode, Mode::Bus);
+                if (step.mode == Mode::Bus) {
+                    EXPECT_EQ(step.from_node % 3, 0U);
+                    EXPECT_GE(step.enter - (previous ? previous->exit : start.available), 120000);
+                }
+                rides.push_back(step.mode);
+            }
+            previous = &step;
+        }
+        EXPECT_EQ(trip->end.parked, parked);
+        ASSERT_EQ(trip->boardings, rides.size());
+        ASSERT_GE(trip->boardings, 1U);
+        changes.insert(trip->boardings - 1);
+        if (std::find(rides.begin(), rides.end(), Mode::Bus) != rides.end() &&
+            std::find(rides.begin(), rides.end(), Mode::Taxi) != rides.end())
+            mixed = true;
+    }
+    EXPECT_TRUE(picked_up);
+    EXPECT_TRUE(mixed);
+    EXPECT_EQ(changes, (std::set<uint32_t>{0, 1, 2, 3, 4, 5, 6}));
+}
+
+TEST_F(SimulationTest, ClosedServicesDoNotTurnOneTaxiRideIntoSeveralTransfers) {
+    std::mt19937_64 rng(17);
+    const auto observers = place_observers(graph, 5, rng, 1);
+    JourneyPlanner planner(graph, observers, 6, rng);
+    const Traveller night{0, parse_time("2026-10-13T02:00:00+03:00"), std::nullopt};
+    for (int i = 0; i < 16; ++i) {
+        const auto trip = planner.plan(night, 18, false);
+        ASSERT_TRUE(trip);
+        EXPECT_EQ(trip->boardings, 1U);
+        EXPECT_EQ(trip->end.node, 18U);
+        EXPECT_FALSE(trip->end.parked);
+        EXPECT_TRUE(std::all_of(trip->steps.begin(), trip->steps.end(),
+                                [](const Trace &t) { return t.mode == Mode::Taxi; }));
+    }
+}
+
+TEST_F(SimulationTest, PedestrianOnlyTripDoesNotRequireAnyBoarding) {
+    std::mt19937_64 rng(42);
+    JourneyPlanner planner(graph, {}, 6, rng);
+    for (auto id : graph.path(0, 3))
+        graph.edges.at(id).road_class = "footway";
+    const Traveller start{0, parse_time("2026-10-13T08:00:00+03:00"), 0};
+    for (int i = 0; i < 16; ++i) {
+        const auto trip = planner.plan(start, 3, false);
+        ASSERT_TRUE(trip);
+        EXPECT_EQ(trip->boardings, 0U);
+        EXPECT_EQ(trip->end.node, 3U);
+        EXPECT_EQ(trip->end.parked, 0U);
     }
 }
 
