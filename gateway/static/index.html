@@ -6,6 +6,7 @@
   <title>ТРАССА · Пространственная аналитика</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/vendor/leaflet.css"><link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/quality.css">
   <script defer src="/vendor/leaflet.js"></script><script defer src="/vendor/chart.umd.min.js"></script>
   <script type="module" src="/js/app.js"></script>
 </head>
@@ -127,11 +128,17 @@
           <div class="quality-intro">
             <div>
               <h2>Проверка на известном эталоне</h2>
-              <p>Метрики охватывают все доступные тестовые сутки текущей модели.</p>
+              <p>Показатели рассчитаны за весь тестовый период. Фильтры меняют только график и таблицу.</p>
             </div>
             <button class="btn btn-primary" id="evaluate-button"><span data-icon="play"></span> Оценить качество</button>
           </div>
-          <div class="metric-grid" id="quality-metrics"></div>
+          <div class="metric-grid" id="quality-metrics" aria-live="polite"></div>
+          <div class="quality-details" id="quality-details" hidden>
+            <h3>Ошибка положения в 09:00</h3>
+            <span>Медиана <strong id="quality-median"></strong></span>
+            <span>Среднее <strong id="quality-mean"></strong></span>
+            <span id="quality-size"></span>
+          </div>
           <div class="status-banner" id="quality-warnings" role="status" hidden></div>
           <article class="panel">
             <div class="panel-header">
@@ -139,15 +146,21 @@
                 <h2>Оценка и действительное число людей</h2>
                 <span class="tag" id="evaluation-split">Ожидает расчёта</span>
               </div>
-              <label id="quality-filter" class="field-label" hidden>Дата · МСК
-                <select id="quality-day"></select>
-              </label>
+              <div id="quality-filter" hidden>
+                <label class="field-label">Участок
+                  <select id="quality-area"></select>
+                </label>
+                <label class="field-label">Дата · МСК
+                  <select id="quality-day"></select>
+                </label>
+              </div>
             </div>
+            <p id="quality-selection" role="status" hidden></p>
             <div class="quality-chart-wrap">
               <canvas id="quality-chart" aria-label="Сравнение оценки и эталона" role="img"></canvas>
               <div class="chart-empty" id="quality-empty">Запустите оценку качества на текущем наборе данных.</div>
             </div>
-            <div class="table-scroll">
+            <div class="table-scroll" tabindex="0" role="region" aria-label="Контрольные окна потока">
               <table>
                 <thead><tr><th>Участок</th><th>Окно · МСК</th><th>Эталон</th><th>Оценка</th><th>90% интервал</th><th>Ошибка</th><th>Попадание</th></tr></thead>
                 <tbody id="quality-table"></tbody>

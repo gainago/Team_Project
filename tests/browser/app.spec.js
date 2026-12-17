@@ -58,7 +58,7 @@ test('responsive layout and keyboard-accessible help',async({page})=>{
   await page.locator('#open-help').click();await expect(page.locator('#help-dialog')).toBeVisible();await page.keyboard.press('Escape');await expect(page.locator('#help-dialog')).toBeHidden();
   await page.locator('#generate-top').click();await expect(page.locator('#generator')).toBeVisible();await page.screenshot({path:'.cache/trassa-generator.png',fullPage:true});await page.keyboard.press('Escape');
 });
-test('quality filters control windows by date and exports the full period',async({page})=>{
+test('quality filters by date and area while keeping global metrics and full CSV',async({page})=>{
   await page.goto('/#quality');
   await expect(page.locator('#metric-observations')).not.toHaveText('—',{timeout:120000});
   await page.selectOption('#role','manager');
@@ -77,6 +77,20 @@ test('quality filters control windows by date and exports the full period',async
   await expect(page.locator('#quality-table tr').first().locator('td').nth(2)).toHaveText(
     new Intl.NumberFormat('ru-RU').format(samples[0].truth)
   );
+  const metrics=page.locator('#quality-metrics');
+  await expect(metrics.locator('article')).toHaveCount(4);
+  await expect(metrics).toContainText('Точность связки ID');
+  await expect(page.locator('#quality-mean')).toContainText('м');
+  await page.locator('#toast-region .toast-close').evaluateAll(buttons=>buttons.forEach(b=>b.click()));
+  await page.screenshot({path:'.cache/trassa-quality.png',fullPage:true});
+  const allMetrics=await metrics.innerText();
+  await page.locator('#quality-area').selectOption(samples[0].area);
+  const selected=samples.filter(s=>s.area===samples[0].area);
+  await expect(page.locator('#quality-table tr')).toHaveCount(selected.length);
+  const valid=selected.filter(s=>s.truth>0);
+  await expect(page.locator('#quality-selection')).toContainText(valid.length
+    ? `${valid.filter(s=>s.covered).length} из ${valid.length}` : 'Все эталоны равны нулю');
+  expect(await metrics.innerText()).toBe(allMetrics);
   const download=page.waitForEvent('download');
   await page.locator('#export-report').click();
   const csv=await readFile(await (await download).path(),'utf8');
@@ -84,6 +98,16 @@ test('quality filters control windows by date and exports the full period',async
   for(const sample of report.samples){
     expect(csv).toContain(`"${sample.from}";"${sample.to}"`);
   }
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('#quality-area').selectOption('');
+  await expect(page.locator('#quality-table tr')).toHaveCount(samples.length);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  const tableRegion=page.getByRole('region',{name:'Контрольные окна потока'});
+  await tableRegion.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(()=>tableRegion.evaluate(el=>el.scrollLeft)).toBeGreaterThan(0);
+  await tableRegion.evaluate(el=>el.scrollLeft=0);
+  await page.screenshot({path:'.cache/trassa-quality-mobile.png',fullPage:true});
 });
 test('evidence demo ranks routes and shows movement and rejected observations',async({page})=>{
   await page.goto('/');

@@ -528,32 +528,57 @@ function renderQuality(){
   const report=state.quality;
   const m=report?.metrics;
   const metrics=m?[
-    ['Восстановлено рёбер',pct(m.route_edge_recall),'Цель ≥ 80% · по длине',m.route_edge_recall==null?null:m.route_edge_recall>=.8],
-    ['Ошибка положения',m.position_median_m==null?'—':`${fmt(m.position_median_m)} м`,'Медиана · оценка на 09:00',null],
-    ['Ошибка оценки потока',pct(m.flow_mape),'MAPE · цель ≤ 15%',m.flow_mape==null?null:m.flow_mape<=.15],
-    ['Покрытие интервала',pct(m.ci90_coverage),'Цель ≥ 85% попаданий',m.ci90_coverage==null?null:m.ci90_coverage>=.85],
+    ['Рёбра маршрута по длине',m.route_edge_recall,.8],
+    ['Точность связки ID',m.identity_precision,.95],
+    ['Ошибка потока · MAPE',m.flow_mape,.15,true],
+    ['Покрытие 90% интервала',m.ci90_coverage,.85],
   ]:[];
-  $('quality-metrics').innerHTML=metrics.map(([label,value,detail,pass])=>
-    `<article class="metric"><div class="metric-label">${label}</div><div class="metric-number">${value}</div><div class="metric-meta"><span class="tag ${pass==null?'':pass?'pass-tag':'fail-tag'}">${detail}</span></div></article>`
-  ).join('');
+  $('quality-metrics').innerHTML=metrics.map(([label,value,target,lower])=>{
+    const met=lower?value<=target:value>=target;
+    const status=value==null?'Нет данных':met?'Цель достигнута':lower?'Порог превышен':'Ниже цели';
+    const style=value==null?'':met?'pass-tag':'fail-tag';
+    return `<article class="metric">
+      <div class="metric-label">${label}</div><div class="metric-number">${pct(value)}</div>
+      <div class="metric-meta"><span class="tag ${style}">${status}</span>
+      <span>${lower?'≤':'≥'} ${Math.round(target*100)}%</span></div></article>`;
+  }).join('');
+  $('quality-details').hidden=!m;
+  if(m){
+    const meters=n=>n==null?'—':`${fmt(n)} м`;
+    $('quality-median').textContent=meters(m.position_median_m);
+    $('quality-mean').textContent=meters(m.position_mean_m);
+    $('quality-size').textContent=`Маршрутов за период — ${fmt(report.route_samples)} · окон с ненулевым эталоном — ${fmt(report.flow_samples)}`;
+  }
   $('evaluation-split').textContent=report?.split??'Ожидает расчёта';
   const dateSelect=$('quality-day'), previousDate=dateSelect.value;
   const dates=[...new Set((report?.samples??[]).map(qualitySampleDate).filter(Boolean))].sort();
   dateSelect.replaceChildren(...dates.map(date=>new Option(date.split('-').reverse().join('.'),date)));
   if(dates.includes(previousDate))dateSelect.value=previousDate;
-  $('quality-filter').hidden=dates.length===0;
+  const areaSelect=$('quality-area'), previousArea=areaSelect.value;
+  const areas=[...new Set((report?.samples??[]).map(s=>s.area))];
+  areaSelect.replaceChildren(new Option('Все участки',''),...areas.map(a=>new Option(areaNames[a]??a,a)));
+  if(areas.includes(previousArea))areaSelect.value=previousArea;
+  $('quality-filter').hidden=!areas.length;
   const unavailable=report?.unavailable_areas??[];
   $('quality-warnings').textContent=unavailable.map(({area,reason})=>`${areaNames[area]??area} — ${reason}`).join('. ');
   $('quality-warnings').hidden=unavailable.length===0;
   renderQualitySamples();
 }
 function renderQualitySamples(){
-  const date=$('quality-day').value;
-  const rows=(state.quality?.samples??[]).filter(s=>!date||qualitySampleDate(s)===date).map(sample=>({
+  const date=$('quality-day').value, area=$('quality-area').value;
+  const rows=(state.quality?.samples??[]).filter(s=>
+    (!date||qualitySampleDate(s)===date)&&(!area||s.area===area)
+  ).map(sample=>({
     sample,
     area:areaNames[sample.area]??sample.area,
     interval:sample.from&&sample.to?`${moscowTime(sample.from)}–${moscowTime(sample.to)}`:`${String(sample.hour).padStart(2,'0')}:00`,
   }));
+  const valid=rows.filter(({sample})=>sample.truth>0);
+  const hits=valid.filter(({sample})=>sample.covered).length;
+  $('quality-selection').hidden=!rows.length;
+  $('quality-selection').textContent=valid.length
+    ?`Попаданий в интервал — ${hits} из ${valid.length} · учтены только окна с ненулевым эталоном`
+    :'Все эталоны равны нулю. Эти окна исключены из MAPE и покрытия.';
   $('quality-table').innerHTML=rows.map(({sample:s,area,interval})=>
     `<tr><td>${esc(area)}</td><td>${interval}</td><td>${fmt(s.truth)}</td><td>${fmt(s.estimate)}</td><td>${s.ci90.map(fmt).join(' – ')}</td><td>${pct(s.truth?s.error:null)}</td><td><span class="tag ${s.covered?'pass-tag':'fail-tag'}">${s.covered?'Да':'Нет'}</span></td></tr>`
   ).join('');
@@ -566,15 +591,15 @@ function renderQualitySamples(){
   qualityChart=new Chart($('quality-chart'),{
     type:'bar',
     data:{
-      labels:rows.map(({area,interval})=>`${area} · ${interval}`),
+      labels:rows.map(row=>area?row.interval:[row.area,row.interval]),
       datasets:[
-        {label:'Эталон',data:rows.map(({sample})=>sample.truth),backgroundColor:'#7898c6',borderRadius:4},
-        {label:'Оценка',data:rows.map(({sample})=>sample.estimate),backgroundColor:'#c4dea0',borderRadius:4},
+        {label:'Эталон',data:rows.map(({sample})=>sample.truth),backgroundColor:'#5279b1',borderRadius:4,maxBarThickness:44},
+        {label:'Оценка',data:rows.map(({sample})=>sample.estimate),backgroundColor:'#9bc55a',borderRadius:4,maxBarThickness:44},
       ],
     },
-    options:{responsive:true,maintainAspectRatio:false,
-      plugins:{legend:{position:'top',align:'end',labels:{usePointStyle:true,pointStyle:'circle',boxWidth:7,font:{size:11}}}},
-      scales:{x:{grid:{display:false},border:{display:false},ticks:{maxRotation:35,font:{size:9}}},y:{beginAtZero:true,border:{display:false},grid:{color:'#eff3f6'}}},
+    options:{responsive:true,maintainAspectRatio:false,animation:false,
+      plugins:{legend:{position:'top',align:'end',labels:{usePointStyle:true,pointStyle:'circle',boxWidth:7,color:'#435774',font:{size:11}}}},
+      scales:{x:{grid:{display:false},border:{display:false},ticks:{maxRotation:35,color:'#435774',font:{size:10}}},y:{beginAtZero:true,border:{display:false},grid:{color:'#eff3f6'}}},
     },
   });
 }
@@ -635,7 +660,8 @@ $('add-manual-point').onclick=()=>addManualPoint().querySelector('[data-lat]').f
 $('add-manual-miss').onclick=()=>addManualPoint(true).querySelector('[data-observer]').focus();
 addManualPoint();addManualPoint();
 $('route-form').onsubmit=buildRoute;$('subject-example').onchange=()=>{if($('subject-example').value){$('subject-id').value=$('subject-example').value;$('subject-type').value='entity_id';}};$('route-timeline').onclick=e=>{const b=e.target.closest('[data-anchor]');if(!b||!state.route)return;const o=displayedRoute().anchors[Number(b.dataset.anchor)];state.maps['route-map'].setView([o.lat,o.lon],15);};$('locate-button').onclick=locateSubject;$('export-geojson').onclick=()=>{if(state.route)download(`route-${state.route.entity_id??'manual'}.geojson`,JSON.stringify(displayedRoute().geojson,null,2),'application/geo+json');else toast('Сначала постройте маршрут.');};
-$('evaluate-button').onclick=evaluateQuality;$('quality-day').onchange=renderQualitySamples;$('refresh-audit').onclick=refreshAudit;$('export-report').onclick=exportReport;$('compare-button').onclick=compare;
+$('evaluate-button').onclick=evaluateQuality;$('quality-day').onchange=renderQualitySamples;
+$('quality-area').onchange=renderQualitySamples;$('refresh-audit').onclick=refreshAudit;$('export-report').onclick=exportReport;$('compare-button').onclick=compare;
 for(const id of ['open-generator','generate-top'])$(id).onclick=openGenerator;$('close-generator').onclick=closeGenerator;$('drawer-overlay').onclick=closeGenerator;$('become-manager').onclick=()=>changeRole('manager');for(const id of ['gen-cameras','gen-car','gen-noise','gen-detection','gen-transfers'])$(id).oninput=updateRanges;$('generator-form').onsubmit=runGenerator;$('cancel-generation').onclick=async()=>{try{await api('/simulation/cancel',{});toast('Отмена запрошена. Текущая модель сохранится.');}catch(e){toast(e.message,true);}};
 document.querySelectorAll('[data-scenario]').forEach(button=>button.onclick=()=>{state.scenario=button.dataset.scenario;document.querySelectorAll('[data-scenario]').forEach(b=>b.classList.toggle('active',b===button));});
 $('open-help').onclick=()=>$('help-dialog').showModal();$('close-help').onclick=()=>$('help-dialog').close();$('help-done').onclick=()=>$('help-dialog').close();$('password-form').onsubmit=async e=>{e.preventDefault();await changeRole(pendingRole,$('role-password').value);$('password-dialog').close();$('role-password').value='';};$('cancel-login').onclick=()=>{$('password-dialog').close();if(state.session)$('role').value=state.session.role;};
