@@ -8,7 +8,41 @@ Chapman chapman(size_t a, size_t b, size_t m) {
     return {A * B / M - 1, A * B * (static_cast<double>(a) - m) * (static_cast<double>(b) - m) /
                                (M * M * (m + 2))};
 }
-Json count_flow(const Dataset &d, const RoadGraph &g, const Json &q, bool privacy) {
+// Reference implementation for standalone builds and service failover.
+Json estimate_flow(const Json &facts) {
+    const auto a = facts.at("other").get<size_t>(), b = facts.at("cell").get<size_t>();
+    const auto overlap = facts.at("overlap").get<size_t>();
+    const double observed = facts.at("observed").get<double>();
+    const double extra = facts.at("inferred").get<double>() * .55;
+    const bool paired = overlap >= 10 && a >= 15 && b >= 15;
+    double estimate, variance;
+    if (paired) {
+        const auto c = chapman(a, b, overlap);
+        estimate = std::max(observed + extra, c.estimate + extra);
+        variance = c.variance;
+    } else {
+        const double coverage =
+            std::clamp(.35 + facts.at("detection").get<double>() * .35, .30, .85);
+        estimate = (observed + extra) / coverage;
+        variance = estimate * (1 - coverage) / coverage;
+    }
+    const double margin = 1.645 * std::sqrt(std::max(variance, estimate * .10));
+    Json hourly = Json::array();
+    for (const auto &n : facts.at("hours"))
+        hourly.push_back(
+            n.is_null()
+                ? Json(nullptr)
+                : Json(std::llround(n.get<double>() * (observed > 0 ? estimate / observed : 1))));
+    return {{"people", std::llround(estimate)},
+            {"inferred", std::llround(extra)},
+            {"ci90", Json::array({std::llround(std::max(observed, estimate - margin)),
+                                  std::llround(estimate + margin)})},
+            {"method", paired ? "chapman" : "coverage"},
+            {"hours", std::move(hourly)}};
+}
+
+Json count_flow(const Dataset &d, const RoadGraph &g, const Json &q, bool privacy,
+                const Analytics &analytics) {
     auto started = std::chrono::steady_clock::now();
     auto edges = g.resolve(q.contains("segment") ? q["segment"] : q);
     std::unordered_set<uint64_t> edge_set(edges.begin(), edges.end());
@@ -99,33 +133,27 @@ Json count_flow(const Dataset &d, const RoadGraph &g, const Json &q, bool privac
     for (auto id : channelA)
         if (channelB.contains(id))
             ++overlap;
-    double observed = seen.size(), extra = inferred.size() * 0.55, estimate = 0, variance = 0;
-    std::string method;
-    if (overlap >= 10 && channelA.size() >= 15 && channelB.size() >= 15) {
-        auto c = chapman(channelA.size(), channelB.size(), overlap);
-        estimate = std::max(observed + extra, c.estimate + extra);
-        variance = c.variance;
-        method = "chapman";
-    } else {
-        double coverage = std::clamp(0.35 + d.config.detection * 0.35, 0.30, 0.85);
-        estimate = (observed + extra) / coverage;
-        variance = estimate * (1 - coverage) / coverage;
-        method = "coverage";
+    // Keep individual ids and small groups on this side of the service boundary.
+    Json counts = Json::array();
+    const auto first_hour = (from / 3600000) * 3600000;
+    for (int64_t t = first_hour; t < to; t += 3600000) {
+        const auto n = hours[t].size();
+        counts.push_back(privacy && n < 10 ? Json(nullptr) : Json(n));
     }
-    // Bootstrap over independently sampled entity inclusion weights (deterministic per query).
-    double se = std::sqrt(std::max(variance, estimate * 0.10));
-    double low = std::max(observed, estimate - 1.645 * se), high = estimate + 1.645 * se;
+    const Json facts = {{"observed", seen.size()},     {"other", channelA.size()},
+                        {"cell", channelB.size()},     {"overlap", overlap},
+                        {"inferred", inferred.size()}, {"detection", d.config.detection},
+                        {"hours", std::move(counts)}};
+    const auto estimate = analytics.flow(facts);
     Json by_hour = Json::array();
-    for (int64_t t = (from / 3600000) * 3600000; t < to; t += 3600000) {
-        size_t n = hours[t].size();
-        by_hour.push_back(
-            {{"ts", iso_time(t)},
-             {"hour", ((t + 10800000) / 3600000) % 24},
-             {"observed", privacy && n < 10 ? Json(nullptr) : Json(n)},
-             {"people", privacy && n < 10
-                            ? Json(nullptr)
-                            : Json(std::llround(n * (observed > 0 ? estimate / observed : 1)))},
-             {"suppressed", privacy && n < 10}});
+    for (size_t i = 0; i < facts["hours"].size(); ++i) {
+        const auto t = first_hour + static_cast<int64_t>(i) * 3600000;
+        const auto &n = facts["hours"][i];
+        by_hour.push_back({{"ts", iso_time(t)},
+                           {"hour", ((t + 10800000) / 3600000) % 24},
+                           {"observed", n},
+                           {"people", n.is_null() ? Json(nullptr) : estimate.at("hours").at(i)},
+                           {"suppressed", n.is_null()}});
     }
     Json by_source = Json::array();
     std::array<std::string, 6> names{"Камеры",   "АЗС",           "Аэропорт",
@@ -141,12 +169,12 @@ Json count_flow(const Dataset &d, const RoadGraph &g, const Json &q, bool privac
         if (!privacy || people.size() >= 10)
             heat_json.push_back({{"edge_id", edge}, {"count", people.size()}});
     return {{"suppressed", false},
-            {"people", std::llround(estimate)},
+            {"people", estimate.at("people")},
             {"observed", seen.size()},
-            {"inferred", std::llround(extra)},
+            {"inferred", estimate.at("inferred")},
             {"passes", passes},
-            {"ci90", Json::array({std::llround(low), std::llround(high)})},
-            {"method", method},
+            {"ci90", estimate.at("ci90")},
+            {"method", estimate.at("method")},
             {"overlap", overlap},
             {"edge_count", edges.size()},
             {"by_hour", by_hour},
@@ -160,15 +188,15 @@ Json count_flow(const Dataset &d, const RoadGraph &g, const Json &q, bool privac
             {"note", "Уникальные синтетические субъекты; каналы могут быть зависимы. Оценка не "
                      "сертифицирована на реальном потоке."}};
 }
-Json compare_flow(const Dataset &d, const RoadGraph &g, const Json &q) {
+Json compare_flow(const Dataset &d, const RoadGraph &g, const Json &q, const Analytics &analytics) {
     if (!q.contains("queries") || !q["queries"].is_array() || q["queries"].size() > 6)
         throw std::invalid_argument("Нужно от 1 до 6 запросов");
     Json out = Json::array();
     for (const auto &item : q["queries"])
-        out.push_back(count_flow(d, g, item));
+        out.push_back(count_flow(d, g, item, true, analytics));
     return {{"results", out}};
 }
-Json evaluate(const Dataset &d, const RoadGraph &g) {
+Json evaluate(const Dataset &d, const RoadGraph &g, const Analytics &analytics) {
     constexpr int64_t hour_ms = 3600000, day_ms = 24 * hour_ms;
     const int64_t test_start = d.config.days >= 5 ? d.start + 4 * day_ms : d.start;
     struct FlowWindow {
@@ -204,8 +232,9 @@ Json evaluate(const Dataset &d, const RoadGraph &g) {
         }
         for (const auto &window : windows) {
             const auto from = iso_time(window.from), to = iso_time(window.to);
-            const auto result = count_flow(
-                d, g, {{"segment", {{"edge_ids", edges}}}, {"from", from}, {"to", to}}, false);
+            const auto result =
+                count_flow(d, g, {{"segment", {{"edge_ids", edges}}}, {"from", from}, {"to", to}},
+                           false, analytics);
             const size_t truth = window.agents.size();
             const auto &ci90 = result["ci90"];
             const bool hit = ci90[0].get<double>() <= truth && ci90[1].get<double>() >= truth;

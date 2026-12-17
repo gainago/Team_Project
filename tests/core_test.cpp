@@ -458,3 +458,37 @@ TEST_F(NetworkTest, StrictWeightedAndShortestUseEachRoadSpeedAtAnyHour) {
         }
     }
 }
+
+TEST_F(NetworkTest, FlowBoundarySendsOnlyCountsAndMasksSmallHours) {
+    Dataset d;
+    d.start = parse_time("2026-10-13");
+    d.end = d.start + 7200000;
+    for (uint64_t id = 1; id <= 11; ++id) {
+        const size_t index = d.observations.size();
+        d.observations.push_back(Observation{.source_id = 1,
+                                             .ext_id = "private",
+                                             .entity_id = id,
+                                             .ts_ms = d.start + (id == 11 ? 3600000 : 0),
+                                             .edge_candidates = {0}});
+        d.by_edge[0].push_back(index);
+        d.by_entity[id].push_back(index);
+    }
+    int calls = 0;
+    Analytics analytics;
+    analytics.flow = [&](const Json &facts) {
+        ++calls;
+        EXPECT_EQ(facts.size(), 7);
+        EXPECT_EQ(facts.at("observed"), 11);
+        EXPECT_EQ(facts.at("hours"), Json::array({10, nullptr}));
+        EXPECT_EQ(facts.dump().find("private"), std::string::npos);
+        return estimate_flow(facts);
+    };
+    const Json all = {{"area", "all"}};
+    const Json small = {{"area", "all"}, {"from", iso_time(d.start + 3600000)}};
+    const auto rows =
+        compare_flow(d, graph, {{"queries", Json::array({all, small})}}, analytics).at("results");
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(rows[0]["method"], "coverage");
+    EXPECT_TRUE(rows[0]["by_hour"][1]["people"].is_null());
+    EXPECT_TRUE(rows[1]["suppressed"]);
+}
