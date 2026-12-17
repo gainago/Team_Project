@@ -271,8 +271,7 @@ std::shared_ptr<Dataset> simulate(const RoadGraph &g, const MappingEngine &mappi
             Json raw = mapping.native_record(a, s, when + offset_ms, noise);
             if (s.type == "camera")
                 raw["speed_kmh"] =
-                    std::round(speed_kmh(trace.mode, g.edges[trace.edge].speed, trace.enter) * 10) /
-                    10;
+                    std::round(speed_kmh(trace.mode, g.edges[trace.edge].speed) * 10) / 10;
             if (s.type == "transit") {
                 raw["mode"] = s.station >= 0 ? "metro" : "bus";
                 raw["validation"] = validation;

@@ -105,10 +105,6 @@ struct Arc {
         return reverse ? g.edges[edge].src : g.edges[edge].dst;
     }
 };
-// Free-flow lower bound for cached trees. Evaluate the selected arcs at the actual time below.
-double lower_bound_s(const Edge &e, double distance, Mode mode) {
-    return mode == Mode::Walk ? distance / 1.5 : distance * 3.6 / std::max(e.speed, 5.0);
-}
 struct PathLabel {
     double distance = infinity, time = infinity;
     Arc previous;
@@ -163,8 +159,8 @@ class Search {
             return i->second;
         if (cache.size() >= 128)
             cache.clear();
-        const auto mode = mode_of(graph);
-        const auto &network = mode == Mode::Walk ? walk_ : car_;
+        const auto mode = graph == Graph::Walk ? TravelMode::Walk : TravelMode::Car;
+        const auto &network = mode == TravelMode::Walk ? walk_ : car_;
         auto metric = [graph](const PathLabel &label) {
             return graph == Graph::FastCar ? label.time : label.distance;
         };
@@ -182,7 +178,7 @@ class Search {
                 const auto &edge = g_.edges[arc.edge];
                 const auto v = arc.to(g_);
                 PathLabel next{labels[u].distance + edge.length,
-                               labels[u].time + lower_bound_s(edge, edge.length, mode), arc};
+                               labels[u].time + travel_seconds(mode, edge.speed, edge.length), arc};
                 if (metric(next) < metric(labels[v])) {
                     labels[v] = next;
                     queue.push({metric(next), v});
@@ -256,7 +252,7 @@ std::optional<Leg> moving(const RoadGraph &g, Search &search, const Candidate &a
     const auto allowed = mode == Mode::Walk ? walkable : driveable;
     const double elapsed = (to - from) / 1000.;
     if (!allowed(start) || !allowed(end) || elapsed <= 0 ||
-        (mode == Mode::Walk && straight > elapsed * speed_kmh(vehicle, 0, from) / 3.6))
+        (mode == Mode::Walk && straight > elapsed * speed_kmh(vehicle, 0) / 3.6))
         return {};
     std::optional<Leg> best;
     const int first = static_cast<int>(a.position.segment);
@@ -277,7 +273,7 @@ std::optional<Leg> moving(const RoadGraph &g, Search &search, const Candidate &a
                 if (graph == Graph::Detour)
                     continue;
                 shape->traverse(start, flip_a ? first : first + 1, flip_a ? last + 1 : last, flip_a,
-                                b.position.point, vehicle, from);
+                                b.position.point, vehicle);
             } else {
                 const auto u = initial.to(g), v = final.from(g);
                 const auto middle = search.path(graph, u, v);
@@ -285,19 +281,19 @@ std::optional<Leg> moving(const RoadGraph &g, Search &search, const Candidate &a
                     continue;
                 shape->traverse(start, flip_a ? first : first + 1,
                                 flip_a ? 0 : int(start.geometry.size()) - 1, flip_a,
-                                g.nodes[u].point, vehicle, from);
+                                g.nodes[u].point, vehicle);
                 for (const auto arc : middle) {
                     const auto &e = g.edges[arc.edge];
                     const int back = static_cast<int>(e.geometry.size()) - 1;
                     shape->traverse(e, arc.reverse ? back : 0, arc.reverse ? 0 : back, arc.reverse,
-                                    g.nodes[arc.to(g)].point, vehicle, from);
+                                    g.nodes[arc.to(g)].point, vehicle);
                     if (shape->offsets.back() > elapsed + .001)
                         break;
                 }
                 if (shape->offsets.back() > elapsed + .001)
                     continue;
                 shape->traverse(end, flip_b ? int(end.geometry.size()) - 1 : 0,
-                                flip_b ? last + 1 : last, flip_b, b.position.point, vehicle, from);
+                                flip_b ? last + 1 : last, flip_b, b.position.point, vehicle);
             }
             const auto time = shape->offsets.back();
             if (time > elapsed + .001 || shape->distance < .01)
@@ -559,7 +555,7 @@ Json reconstruct_evidence(const RoadGraph &g, const Json &input, const std::stri
     auto best = variants.front();
     best["mode"] = "manual";
     best["model"] = "evidence";
-    best["traffic_model"] = "synthetic";
+    best["traffic_model"] = traffic_model;
     best["profile"] = profile;
     best["variants"] = std::move(variants);
     return best;

@@ -65,6 +65,17 @@ class SimulationTest : public testing::Test {
     }
 };
 
+TEST(Travel, BaseRoadAndModeSpeeds) {
+    EXPECT_DOUBLE_EQ(speed_kmh(Mode::Walk, 60), 5.4);
+    EXPECT_DOUBLE_EQ(speed_kmh(Mode::Metro, 0), 42);
+    for (const double limit : {4., 30., 80.}) {
+        EXPECT_DOUBLE_EQ(speed_kmh(Mode::Car, limit), limit);
+        EXPECT_DOUBLE_EQ(speed_kmh(Mode::Taxi, limit), limit);
+        EXPECT_DOUBLE_EQ(speed_kmh(Mode::Bus, limit), std::min(35., limit * .8));
+        EXPECT_LT(speed_kmh(Mode::Bus, limit), speed_kmh(Mode::Car, limit));
+    }
+}
+
 TEST_F(SimulationTest, MetroConnectsStationsEvenWithoutRoadConnection) {
     // Removing the road at the interchange does not break the two metro lines.
     boost::clear_out_edges(10, graph.graph);
@@ -116,10 +127,10 @@ TEST_F(SimulationTest, ConnectedTripsRespectParkingAndTransferBudget) {
                 const auto &e = graph.edges.at(t.edge);
                 EXPECT_EQ(t.from_node, e.src);
                 EXPECT_EQ(t.to_node, e.dst);
-                const double seconds = travel_seconds(t.mode, e.speed, e.length, t.enter);
+                const double seconds = travel_seconds(t.mode, e.speed, e.length);
                 EXPECT_NEAR((t.exit - t.enter) / 1000., seconds, .001);
                 if (t.mode == Mode::Bus)
-                    EXPECT_GT(seconds, travel_seconds(Mode::Car, e.speed, e.length, t.enter));
+                    EXPECT_GT(seconds, travel_seconds(Mode::Car, e.speed, e.length));
             }
         }
         std::set<size_t> seen;
@@ -190,6 +201,8 @@ TEST_F(SimulationTest, RefuellingRequiresDriverAndDetectionDoesNotChangeTrips) {
     ASSERT_GT(all->source_counts[0], 0U);
     ASSERT_GT(all->source_counts[1], 0U);
     for (const auto &o : all->observations) {
+        if (o.source_id == 1)
+            EXPECT_EQ(o.meta.at("speed_kmh"), 50);
         if (o.source_id != 2)
             continue;
         auto entity = all->truth_identity.at(o.ext_id);

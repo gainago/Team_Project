@@ -427,7 +427,7 @@ TEST(Coverage, ChecksTheTimeOfCrossingInsideAnEdgeAndUnknownDeparture) {
     EXPECT_TRUE(std::isfinite(miss_loss(zone, line, 0, 100000, 100, offsets)));
 }
 
-TEST_F(NetworkTest, StrictWeightedAndShortestAgreeWhenPeakStartsBetweenEdges) {
+TEST_F(NetworkTest, StrictWeightedAndShortestUseEachRoadSpeedAtAnyHour) {
     const auto start = parse_time("2026-10-13T06:59:55+03:00");
     auto points = Json::array({{{"lat", 55.6},
                                 {"lon", 37.69},
@@ -441,14 +441,20 @@ TEST_F(NetworkTest, StrictWeightedAndShortestAgreeWhenPeakStartsBetweenEdges) {
                                 {"accuracy_m", 5}}});
     const auto ids = graph.path(0, 2);
     ASSERT_EQ(ids.size(), 2);
-    const double expected = graph.edges[ids[0]].length * 3.6 / (50 * .92) +
-                            graph.edges[ids[1]].length * 3.6 / (50 * .60);
-    const auto summary = graph.route_json(ids, start);
-    EXPECT_NEAR(summary["properties"]["duration_s"].get<double>(), expected, .001);
-    for (const auto &result :
-         {reconstruct_manual(graph, points), reconstruct_evidence(graph, points, "car")}) {
-        ASSERT_FALSE(result.contains("error"));
-        EXPECT_NEAR(result["duration_s"].get<double>(), expected, .001);
-        EXPECT_EQ(result.at("traffic_model"), "synthetic");
+    graph.edges[ids[1]].speed = 30;
+    const double expected =
+        graph.edges[ids[0]].length * 3.6 / 50 + graph.edges[ids[1]].length * 3.6 / 30;
+    for (int hours : {0, 1, 6, 11}) {
+        const auto at = start + hours * 3600000;
+        points[0]["at"] = iso_time(at);
+        points[1]["at"] = iso_time(at + 120000);
+        const auto summary = graph.route_json(ids, at);
+        EXPECT_EQ(summary["properties"]["from_ms"], at);
+        for (const auto &result : {summary.at("properties"), reconstruct_manual(graph, points),
+                                   reconstruct_evidence(graph, points, "car")}) {
+            ASSERT_FALSE(result.contains("error"));
+            EXPECT_NEAR(result["duration_s"].get<double>(), expected, .001);
+            EXPECT_EQ(result.at("traffic_model"), "base_speed");
+        }
     }
 }

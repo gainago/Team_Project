@@ -45,7 +45,7 @@ entity=subjects[0]['entity_id'];req(f'/subject/{entity}/track',expected=400)
 from urllib.parse import urlencode
 query=urlencode({'reason':'Учебное тестирование','from':summary['from'],'to':summary['to']})
 started=time.monotonic();route=req(f'/subject/{entity}/track?'+query);print('Route:',len(route['anchors']),'anchors; elapsed',round(time.monotonic()-started,2),flush=True)
-assert route['entity_id']==entity and route['traffic_model']=='synthetic'
+assert route['entity_id']==entity and route['traffic_model']=='base_speed'
 assert len(route['variants']) <= 3
 if route['variants']:
  assert route['variants'][0]['geojson'] == route['geojson']

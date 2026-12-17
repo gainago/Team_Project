@@ -167,20 +167,28 @@ TEST_F(AutomaticTest, OneCameraPassIsNotChargedTwiceAtAnIntermediateCellFix) {
     EXPECT_EQ(result["geojson"]["features"][1]["properties"]["miss_loss"], 0);
 }
 
-TEST_F(AutomaticTest, BusAndRushHourUseTimeDependentSpeeds) {
-    const auto off_peak = route()["duration_s"].get<double>();
+TEST_F(AutomaticTest, TimeOfDayDoesNotAffectSpeedAndBusIsSlowerThanCar) {
+    const auto midday = route();
+    ASSERT_GT(midday["duration_s"].get<double>(), 0);
+    EXPECT_NEAR(midday["duration_s"].get<double>(), midday["distance_m"].get<double>() * 3.6 / 50,
+                .001);
     for (auto &o : data.observations)
         o.ts_ms -= 4 * 3600000;
-    const auto peak = route();
-    EXPECT_GT(peak["duration_s"].get<double>(), off_peak);
+    const auto morning = route();
+    EXPECT_EQ(morning["duration_s"], midday["duration_s"]);
+    EXPECT_EQ(morning["edge_ids"], midday["edge_ids"]);
     data.observations[0].source_id = 6;
     data.observations[0].meta = {{"mode", "bus"}, {"validation", "boarding"}};
     data.observations[1].source_id = 5;
     const auto bus = route();
     ASSERT_EQ(bus["geojson"]["features"].size(), 1);
     EXPECT_EQ(bus["geojson"]["features"][0]["properties"]["mode"], "bus");
-    EXPECT_EQ(bus["edge_ids"], peak["edge_ids"]);
-    EXPECT_GT(bus["duration_s"], peak["duration_s"]);
+    EXPECT_EQ(bus["edge_ids"], morning["edge_ids"]);
+    EXPECT_GT(bus["duration_s"], morning["duration_s"]);
+    EXPECT_NEAR(bus["duration_s"].get<double>(), bus["distance_m"].get<double>() * 3.6 / 35, .001);
+    for (auto &o : data.observations)
+        o.ts_ms += 9 * 3600000;
+    EXPECT_EQ(route()["duration_s"], bus["duration_s"]);
 }
 
 TEST_F(AutomaticTest, SubwayValidationsUseStationGraphEvenWithIntermediateCellFix) {

@@ -51,7 +51,7 @@ bool JourneyPlanner::road(Journey &j, uint32_t to, Mode mode, double limit_m) {
         if (mode == Mode::Walk ? !walkable(edge) : !driveable(edge))
             return false;
         const int64_t duration =
-            std::max(1LL, std::llround(1000 * travel_seconds(mode, edge.speed, edge.length, time)));
+            std::max(1LL, std::llround(1000 * travel_seconds(mode, edge.speed, edge.length)));
         j.steps.push_back({0, id, time, time + duration, mode, 0, j.legs, edge.src, edge.dst});
         time += duration;
         j.distance_m += edge.length;
@@ -172,8 +172,8 @@ bool JourneyPlanner::metro(Journey &j, uint32_t to) {
         return false;
     auto &time = j.end.available;
     auto access_ms = [&](const auto &station) {
-        return std::llround(meters(g_.nodes[station.node].point, station.point) * 3600 /
-                            speed_kmh(Mode::Walk, 0, time));
+        const auto length = meters(g_.nodes[station.node].point, station.point);
+        return std::llround(1000 * travel_seconds(Mode::Walk, 0, length));
     };
     time += access_ms(a);
     if (!service_open(time))
@@ -209,8 +209,7 @@ std::optional<Journey> JourneyPlanner::plan(Traveller start, uint32_t to, bool r
     double driving_s = 0;
     for (auto id : direct) {
         const auto &e = g_.edges[id];
-        driving_s += travel_seconds(Mode::Car, e.speed, e.length,
-                                    start.available + std::llround(driving_s * 1000));
+        driving_s += travel_seconds(Mode::Car, e.speed, e.length);
     }
     std::vector<Mode> choices;
     if (refuel)

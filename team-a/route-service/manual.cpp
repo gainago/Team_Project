@@ -44,12 +44,9 @@ std::vector<KnownPosition> read_positions(const Json &input) {
     return points;
 }
 
-std::optional<Leg> connect(const RoadGraph &g, const EdgePosition &a, const EdgePosition &b,
-                           int64_t at) {
-    auto travel = [&](const Edge &edge, double length) {
-        const auto seconds = travel_seconds(TravelMode::Car, edge.speed, length, at);
-        at += std::llround(seconds * 1000);
-        return seconds;
+std::optional<Leg> connect(const RoadGraph &g, const EdgePosition &a, const EdgePosition &b) {
+    auto travel = [](const Edge &edge, double length) {
+        return travel_seconds(TravelMode::Car, edge.speed, length);
     };
     const auto &first = g.edges[a.edge], &last = g.edges[b.edge];
     if (a.edge == b.edge && a.offset_m <= b.offset_m) {
@@ -135,7 +132,7 @@ Json reconstruct_manual(const RoadGraph &g, const Json &input) {
                 const auto &prior = matches[i - 1][j].cost;
                 if (!std::isfinite(prior.first))
                     continue;
-                auto leg = connect(g, positions[i - 1][j], positions[i].back(), points[i - 1].time);
+                auto leg = connect(g, positions[i - 1][j], positions[i].back());
                 if (!leg || leg->duration_s > elapsed)
                     continue;
                 auto cost = std::pair{prior.first + snap_cost, prior.second + leg->duration_s};
@@ -177,7 +174,7 @@ Json reconstruct_manual(const RoadGraph &g, const Json &input) {
         }
     }
     return {{"mode", "manual"},
-            {"traffic_model", "synthetic"},
+            {"traffic_model", traffic_model},
             {"geojson", feature_collection(std::move(features))},
             {"anchors", std::move(anchors)},
             {"distance_m", distance},

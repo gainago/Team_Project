@@ -47,9 +47,9 @@ void MetroNetwork::load(const RoadGraph &roads, const Json &data) {
                 const auto distance = meters(stations[at].point, stations[to].point);
                 // Synthetic access/wait (90 s), station dwell (25 s) and interchange (4 min).
                 const auto seconds =
-                    travel_seconds(TravelMode::Metro, 0, distance, 0) + (state == start ? 90.
-                                                                         : transfer     ? 240.
-                                                                                        : 25.);
+                    travel_seconds(TravelMode::Metro, 0, distance) + (state == start ? 90.
+                                                                      : transfer     ? 240.
+                                                                                     : 25.);
                 auto &label = labels[next];
                 if (!label.stations.empty() && label.duration_s <= time + seconds)
                     continue;
