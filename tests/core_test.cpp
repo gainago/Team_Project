@@ -492,3 +492,18 @@ TEST_F(NetworkTest, FlowBoundarySendsOnlyCountsAndMasksSmallHours) {
     EXPECT_TRUE(rows[0]["by_hour"][1]["people"].is_null());
     EXPECT_TRUE(rows[1]["suppressed"]);
 }
+
+TEST(Quality, MissingDenominatorsAndZeroTruthAreNotPerfectScores) {
+    const auto result = score_quality(
+        {{"matched_m", 0},
+         {"total_m", 0},
+         {"correct", 0},
+         {"linked", 0},
+         {"position_errors_m", Json::array()},
+         {"windows", Json::array({{{"truth", 0}, {"estimate", 1}, {"ci90", {0, 2}}}})}});
+    for (const auto &metric : result.at("metrics"))
+        EXPECT_TRUE(metric.is_null());
+    EXPECT_EQ(result.at("flow_samples"), 0);
+    EXPECT_TRUE(result["scores"][0]["error"].is_null());
+    EXPECT_EQ(result["scores"][0]["covered"], true);
+}
