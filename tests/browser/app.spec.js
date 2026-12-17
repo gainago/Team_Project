@@ -102,7 +102,7 @@ test('evidence demo ranks routes and shows movement and rejected observations',a
   await expect(primary.first()).toHaveAttribute('stroke','#00804b');
   await expect(alternative.first()).toHaveAttribute('stroke','#1762da');
   await expect(page.locator('#route-legend')).toContainText('Альтернатива 1');
-  await expect(page.locator('#evidence-results')).toContainText('Данных о реальных пробках нет');
+  await expect(page.locator('#evidence-results')).toContainText('Скорость не меняется в течение суток');
   await expect(page.locator('.leaflet-zoom-anim')).toHaveCount(0);
   await page.locator('#toast-region .toast-close').evaluateAll(buttons=>buttons.forEach(button=>button.click()));
   await page.screenshot({path:'.cache/trassa-evidence.png',fullPage:true});
