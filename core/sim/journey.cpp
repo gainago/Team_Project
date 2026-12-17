@@ -37,7 +37,8 @@ bool JourneyPlanner::road(Journey &j, uint32_t to, Mode mode, double limit_m) {
     if (mode == Mode::Bus && (!stops_.contains(j.end.node) || !stops_.contains(to)))
         return false;
     auto path = g_.path(j.end.node, to);
-    if (path.empty() || g_.path_length(path) > limit_m)
+    const auto length = g_.path_length(path);
+    if (path.empty() || length > limit_m || (mode == Mode::Bus && length < 450))
         return false;
     auto &time = j.end.available;
     if (mode != Mode::Walk)
@@ -51,7 +52,7 @@ bool JourneyPlanner::road(Journey &j, uint32_t to, Mode mode, double limit_m) {
         if (mode == Mode::Walk ? !walkable(edge) : !driveable(edge))
             return false;
         const int64_t duration =
-            std::max(1LL, std::llround(1000 * travel_seconds(mode, edge.speed, edge.length, time)));
+            std::max(1LL, std::llround(1000 * travel_seconds(mode, edge.speed, edge.length)));
         j.steps.push_back({0, id, time, time + duration, mode, 0, j.legs, edge.src, edge.dst});
         time += duration;
         j.distance_m += edge.length;
@@ -78,78 +79,105 @@ bool JourneyPlanner::drive(Journey &j, uint32_t to, bool park_nearby) {
     return road(j, to, Mode::Car);
 }
 
-bool JourneyPlanner::bus(Journey &j, uint32_t to, uint32_t budget) {
-    if (!budget || stops_.size() < 2)
+uint32_t JourneyPlanner::nearest_stop(uint32_t node) {
+    if (auto i = nearest_stops_.find(node); i != nearest_stops_.end())
+        return i->second;
+    auto best = stops_.begin()->first;
+    double closest = distance(node, best);
+    for (auto [candidate, observer] : stops_) {
+        const double d = distance(node, candidate);
+        if (d < closest) {
+            best = candidate;
+            closest = d;
+        }
+    }
+    nearest_stops_.emplace(node, best);
+    return best;
+}
+
+bool JourneyPlanner::bus(Journey &j, uint32_t to, bool finish) {
+    if (stops_.size() < 2)
         return false;
-    auto nearest = [&](uint32_t node) {
-        if (auto i = nearest_stops_.find(node); i != nearest_stops_.end())
-            return i->second;
-        auto best = stops_.begin()->first;
-        double closest = distance(node, best);
-        for (auto [candidate, observer] : stops_) {
-            const double d = distance(node, candidate);
-            if (d < closest) {
-                best = candidate;
-                closest = d;
+    const auto first = nearest_stop(j.end.node), last = nearest_stop(to);
+    if (first == last || distance(j.end.node, first) > 1000 || distance(last, to) > 1000)
+        return false;
+    // At a transfer, start the next leg at the alighting stop. Walking to an
+    // intermediate guide point and back to the same stop would add a false loop.
+    return road(j, first, Mode::Walk, 1250) && road(j, last, Mode::Bus) &&
+           (!finish || road(j, to, Mode::Walk, 1250));
+}
+
+// A surface connection may be a whole trip or either side of a metro ride.
+// Only actual boardings consume the requested count. Walks do not.
+bool JourneyPlanner::connect(Journey &j, uint32_t to, uint32_t rides) {
+    if (!rides)
+        return distance(j.end.node, to) <= 1200 && road(j, to, Mode::Walk, 1400);
+    const auto path = g_.path(j.end.node, to);
+    if (path.size() < rides)
+        return false;
+    const double span = g_.path_length(path) / rides;
+    if (rides > 1 && span < 450)
+        return false;
+
+    // Pick transfer nodes in order along the road corridor. Prefer a nearby
+    // bus stop or the traveller's parked car over an arbitrary roadside pickup.
+    size_t cursor = 0;
+    double travelled = 0;
+    Mode previous = Mode::Walk;
+    for (uint32_t i = 1; i <= rides; ++i) {
+        const bool finish = i == rides;
+        uint32_t target = to;
+        if (!finish) {
+            while (cursor + 1 < path.size() &&
+                   travelled + g_.edges[path[cursor]].length / 2 < span * i) {
+                travelled += g_.edges[path[cursor++]].length;
+            }
+            if (!cursor)
+                return false;
+            target = g_.edges[path[cursor - 1]].dst;
+            const double radius = std::min(500., span * .4);
+            // Adjacent guide points may share the same nearest stop. Do not
+            // spend a boarding at the current position or finish prematurely.
+            auto usable = [&](uint32_t node) {
+                return node != j.end.node && node != to && distance(target, node) <= radius;
+            };
+            if (j.end.parked && usable(*j.end.parked))
+                target = *j.end.parked;
+            else if (!stops_.empty()) {
+                const auto stop = nearest_stop(target);
+                if (usable(stop))
+                    target = stop;
             }
         }
-        nearest_stops_.emplace(node, best);
-        return best;
-    };
-    const auto first = nearest(j.end.node), last = nearest(to);
-    if (first == last || distance(j.end.node, first) > 1000 || distance(last, to) > 1000 ||
-        !road(j, first, Mode::Walk, 1250))
-        return false;
-    // Without a timetable, model changes of bus service only at actual stops
-    // encountered on the road corridor, with enough distance on either side.
-    auto path = g_.path(first, last);
-    double remaining = g_.path_length(path), leg = 0;
-    if (remaining < 450)
-        return false;
-    for (auto id : path) {
-        const auto &e = g_.edges[id];
-        remaining -= e.length;
-        leg += e.length;
-        if (budget > 1 && leg >= 900 && remaining >= 900 && stops_.contains(e.dst) &&
-            rng_() % 3 == 0) {
-            if (!road(j, e.dst, Mode::Bus))
-                return false;
-            --budget;
-            leg = 0;
+        if (target == j.end.node || (!finish && target == to))
+            return false;
+
+        std::array choices{Mode::Car, Mode::Bus, Mode::Taxi};
+        std::shuffle(choices.begin(), choices.end(), rng_);
+        bool reached = false;
+        for (auto mode : choices) {
+            // A new bus service requires a real stop and a fresh wait. Cutting
+            // a single taxi or car ride in two would not be a transfer.
+            if ((mode == previous && mode != Mode::Bus) || (mode == Mode::Car && !j.end.parked))
+                continue;
+            auto next = j;
+            const bool ok = mode == Mode::Car   ? drive(next, target, finish)
+                            : mode == Mode::Bus ? bus(next, target, finish)
+                                                : road(next, target, Mode::Taxi);
+            if (ok && (finish || next.end.node != to)) {
+                j = std::move(next);
+                previous = mode;
+                reached = true;
+                break;
+            }
         }
+        if (!reached)
+            return false;
     }
-    return road(j, last, Mode::Bus) && road(j, to, Mode::Walk, 1250);
+    return true;
 }
 
-bool JourneyPlanner::connect(Journey &j, uint32_t to, uint32_t budget) {
-    const double d = distance(j.end.node, to);
-    if (d <= 1200) {
-        auto on_foot = j;
-        if (road(on_foot, to, Mode::Walk, 1400)) {
-            j = std::move(on_foot);
-            return true;
-        }
-    }
-    if (!budget)
-        return false;
-    if (j.end.parked && rng_() % 3 != 0) {
-        auto car = j;
-        if (drive(car, to, false)) {
-            j = std::move(car);
-            return true;
-        }
-    }
-    if (rng_() % 2 == 0) {
-        auto feeder = j;
-        if (bus(feeder, to, budget)) {
-            j = std::move(feeder);
-            return true;
-        }
-    }
-    return road(j, to, Mode::Taxi);
-}
-
-bool JourneyPlanner::metro(Journey &j, uint32_t to) {
+bool JourneyPlanner::metro(Journey &j, uint32_t to, uint32_t rides) {
     const auto &stations = g_.metro.stations;
     if (stations.size() < 2)
         return false;
@@ -166,14 +194,25 @@ bool JourneyPlanner::metro(Journey &j, uint32_t to) {
         return false;
     const auto path = g_.metro.path(first, last);
     const uint32_t tickets = 1 + path.transfers;
-    if (path.stations.size() < 2 || tickets > max_boardings_)
+    if (path.stations.size() < 2 || tickets > rides)
         return false;
-    if (!connect(j, a.node, max_boardings_ - tickets))
+    const uint32_t surface = rides - tickets;
+    const auto before = distance(j.end.node, a.node), after = distance(b.node, to);
+    // Reserve enough boardings for both sides. A station at the origin or
+    // destination needs no feeder, and a short connection can be walked.
+    const uint32_t min_before = before > 1200;
+    const uint32_t min_after = after > 1200;
+    if (surface < min_before + min_after)
+        return false;
+    const auto share = before + after > 0 ? before / (before + after) : 0.;
+    const uint32_t access =
+        std::clamp<uint32_t>(std::lround(surface * share), min_before, surface - min_after);
+    if (!connect(j, a.node, access))
         return false;
     auto &time = j.end.available;
     auto access_ms = [&](const auto &station) {
-        return std::llround(meters(g_.nodes[station.node].point, station.point) * 3600 /
-                            speed_kmh(Mode::Walk, 0, time));
+        const auto length = meters(g_.nodes[station.node].point, station.point);
+        return std::llround(1000 * travel_seconds(Mode::Walk, 0, length));
     };
     time += access_ms(a);
     if (!service_open(time))
@@ -191,54 +230,63 @@ bool JourneyPlanner::metro(Journey &j, uint32_t to) {
     j.distance_m += path.distance_m;
     j.end.node = b.node;
     time += access_ms(b);
-    return connect(j, to, max_boardings_ - j.boardings);
+    return connect(j, to, surface - access);
 }
 
 std::optional<Journey> JourneyPlanner::plan(Traveller start, uint32_t to, bool refuel) {
     if (start.node == to)
         return {};
     const auto direct = g_.path(start.node, to);
-    // Disconnected road components may still be linked by the underground.
     if (direct.empty()) {
-        Journey j{start, {}};
-        if (!refuel && metro(j, to) && j.boardings <= max_boardings_)
-            return j;
+        // The only connection may require a particular number of metro lines.
+        if (!refuel) {
+            for (uint32_t rides = 1; rides <= max_boardings_; ++rides) {
+                Journey j{start, {}};
+                if (metro(j, to, rides))
+                    return j;
+            }
+        }
         return {};
     }
     const double length = g_.path_length(direct);
     double driving_s = 0;
     for (auto id : direct) {
         const auto &e = g_.edges[id];
-        driving_s += travel_seconds(Mode::Car, e.speed, e.length,
-                                    start.available + std::llround(driving_s * 1000));
+        driving_s += travel_seconds(Mode::Car, e.speed, e.length);
     }
-    std::vector<Mode> choices;
-    if (refuel)
-        choices = {Mode::Car};
-    else {
-        if (length <= 2200)
-            choices.push_back(Mode::Walk);
-        if (start.parked && distance(start.node, *start.parked) <= 900)
-            choices.push_back(Mode::Car);
-        if (length >= 600 && service_open(start.available)) {
-            choices.push_back(Mode::Bus);
-            choices.push_back(Mode::Metro);
-        }
-        std::shuffle(choices.begin(), choices.end(), rng_);
-        // Taxi is always available, but most short trips are covered on foot.
-        if (rng_() % 5 == 0 && length >= 600)
-            choices.insert(choices.begin(), Mode::Taxi);
-        else
-            choices.push_back(Mode::Taxi);
-    }
-    for (auto mode : choices) {
+    auto reasonable = [&](const Journey &j) {
+        return j.distance_m <= length * 1.6 + 800 &&
+               j.end.available - start.available <= (driving_s * 3 + 1800) * 1000;
+    };
+    if (refuel) {
         Journey j{start, {}};
-        const bool ok = mode == Mode::Car     ? drive(j, to, !refuel)
-                        : mode == Mode::Bus   ? bus(j, to, max_boardings_)
-                        : mode == Mode::Metro ? metro(j, to)
-                                              : road(j, to, mode);
-        if (ok && j.boardings <= max_boardings_ && j.distance_m <= length * 1.6 + 800 &&
-            j.end.available - start.available <= (driving_s * 3 + 1800) * 1000)
+        if (drive(j, to, false) && reasonable(j))
+            return j;
+        return {};
+    }
+
+    // One ride means zero transfers. Try fewer boardings if the sampled
+    // itinerary cannot be completed, always starting from the original state.
+    const uint32_t requested = std::uniform_int_distribution<uint32_t>(1, max_boardings_)(rng_);
+    for (uint32_t rides = requested; rides > 0; --rides) {
+        if (rides == 1 && length <= 2200 && rng_() % 2 == 0) {
+            Journey walk{start, {}};
+            if (road(walk, to, Mode::Walk, 2200) && reasonable(walk))
+                return walk;
+        }
+        const bool metro_first = rng_() % 2 == 0;
+        for (bool use_metro : {metro_first, !metro_first}) {
+            Journey j{start, {}};
+            const bool ok =
+                use_metro ? length >= 600 && metro(j, to, rides) : connect(j, to, rides);
+            if (ok && j.boardings == rides && reasonable(j))
+                return j;
+        }
+    }
+    // A detour to a stop or a parked car can exceed the trip limits.
+    for (auto mode : {Mode::Taxi, Mode::Walk}) {
+        Journey j{start, {}};
+        if (road(j, to, mode, mode == Mode::Walk ? 2200 : 1e9) && reasonable(j))
             return j;
     }
     return {};

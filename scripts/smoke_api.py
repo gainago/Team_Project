@@ -24,6 +24,14 @@ manual={'reason':'Учебное тестирование','points':[
  {'lat':coordinates[-1][1],'lon':coordinates[-1][0],'at':'2026-10-14T00:15:00+03:00'},
  {'lat':coordinates[0][1],'lon':coordinates[0][0],'at':'2026-10-13T23:59:00+03:00'},
 ]}
+endpoints={key:{'lat':p[1],'lon':p[0]} for key,p in [('from',coordinates[0]),('to',coordinates[-1])]}
+durations=[]
+for hour in (8,13,18):
+ at=f'2026-10-13T{hour:02d}:00:00+03:00'
+ props=req('/route/shortest',dict(endpoints,at=at))['properties']
+ assert props['traffic_model']=='base_speed'
+ durations.append(props['duration_s'])
+assert durations[0]>0 and len(set(durations))==1
 observers = req('/observers')['observers']
 assert observers and all(o['active_from'] < o['active_to'] for o in observers)
 metro = req('/map/metro')['features']
@@ -45,7 +53,7 @@ entity=subjects[0]['entity_id'];req(f'/subject/{entity}/track',expected=400)
 from urllib.parse import urlencode
 query=urlencode({'reason':'Учебное тестирование','from':summary['from'],'to':summary['to']})
 started=time.monotonic();route=req(f'/subject/{entity}/track?'+query);print('Route:',len(route['anchors']),'anchors; elapsed',round(time.monotonic()-started,2),flush=True)
-assert route['entity_id']==entity and route['traffic_model']=='synthetic'
+assert route['entity_id']==entity and route['traffic_model']=='base_speed'
 assert len(route['variants']) <= 3
 if route['variants']:
  assert route['variants'][0]['geojson'] == route['geojson']
@@ -58,6 +66,7 @@ zone = dict(manual['points'][1], detected=False, radius_m=500, p_detect=.7,
 weighted = dict(manual, profile='car', points=manual['points']+[zone])
 result = req('/route/manual', weighted)
 assert result['model']=='evidence' and len(result['anchors'])==2
+assert result['traffic_model']=='base_speed'
 assert result['miss_loss'] > 0
 zone['p_detect'] = 1.01
 req('/route/manual', weighted, expected=400)
@@ -65,6 +74,7 @@ zone['p_detect'] = 0
 assert req('/route/manual', weighted)['miss_loss'] == 0
 planned=req('/route/manual',manual)
 assert planned['mode']=='manual' and len(planned['anchors'])==2
+assert planned['traffic_model']=='base_speed'
 assert planned['anchors'][0]['ts_ms']<planned['anchors'][1]['ts_ms']
 assert planned['geojson']['features'][0]['properties']['inferred']
 req('/route/manual',dict(manual,reason=''),expected=400)

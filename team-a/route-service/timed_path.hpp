@@ -21,8 +21,8 @@ struct TimedPath {
         distance += length;
     }
     void traverse(const Edge &edge, int begin, int end, bool reverse, Point destination,
-                  TravelMode mode, int64_t at) {
-        const auto speed = speed_kmh(mode, edge.speed, at + std::llround(offsets.back() * 1000));
+                  TravelMode mode) {
+        const auto speed = speed_kmh(mode, edge.speed);
         const auto before = distance;
         for (int i = begin; reverse ? i >= end : i <= end; i += reverse ? -1 : 1)
             append(edge.geometry[i], speed);

@@ -427,7 +427,7 @@ TEST(Coverage, ChecksTheTimeOfCrossingInsideAnEdgeAndUnknownDeparture) {
     EXPECT_TRUE(std::isfinite(miss_loss(zone, line, 0, 100000, 100, offsets)));
 }
 
-TEST_F(NetworkTest, StrictWeightedAndShortestAgreeWhenPeakStartsBetweenEdges) {
+TEST_F(NetworkTest, StrictWeightedAndShortestUseEachRoadSpeedAtAnyHour) {
     const auto start = parse_time("2026-10-13T06:59:55+03:00");
     auto points = Json::array({{{"lat", 55.6},
                                 {"lon", 37.69},
@@ -441,14 +441,79 @@ TEST_F(NetworkTest, StrictWeightedAndShortestAgreeWhenPeakStartsBetweenEdges) {
                                 {"accuracy_m", 5}}});
     const auto ids = graph.path(0, 2);
     ASSERT_EQ(ids.size(), 2);
-    const double expected = graph.edges[ids[0]].length * 3.6 / (50 * .92) +
-                            graph.edges[ids[1]].length * 3.6 / (50 * .60);
-    const auto summary = graph.route_json(ids, start);
-    EXPECT_NEAR(summary["properties"]["duration_s"].get<double>(), expected, .001);
-    for (const auto &result :
-         {reconstruct_manual(graph, points), reconstruct_evidence(graph, points, "car")}) {
-        ASSERT_FALSE(result.contains("error"));
-        EXPECT_NEAR(result["duration_s"].get<double>(), expected, .001);
-        EXPECT_EQ(result.at("traffic_model"), "synthetic");
+    graph.edges[ids[1]].speed = 30;
+    const double expected =
+        graph.edges[ids[0]].length * 3.6 / 50 + graph.edges[ids[1]].length * 3.6 / 30;
+    for (int hours : {0, 1, 6, 11}) {
+        const auto at = start + hours * 3600000;
+        points[0]["at"] = iso_time(at);
+        points[1]["at"] = iso_time(at + 120000);
+        const auto summary = graph.route_json(ids, at);
+        EXPECT_EQ(summary["properties"]["from_ms"], at);
+        for (const auto &result : {summary.at("properties"), reconstruct_manual(graph, points),
+                                   reconstruct_evidence(graph, points, "car")}) {
+            ASSERT_FALSE(result.contains("error"));
+            EXPECT_NEAR(result["duration_s"].get<double>(), expected, .001);
+            EXPECT_EQ(result.at("traffic_model"), "base_speed");
+        }
     }
+}
+
+TEST_F(NetworkTest, FlowBoundarySendsOnlyCountsAndMasksSmallHours) {
+    Dataset d;
+    d.start = parse_time("2026-10-13");
+    d.end = d.start + 7200000;
+    for (uint64_t id = 1; id <= 11; ++id) {
+        const size_t index = d.observations.size();
+        d.observations.push_back(Observation{.source_id = 1,
+                                             .ext_id = "private",
+                                             .entity_id = id,
+                                             .ts_ms = d.start + (id == 11 ? 3600000 : 0),
+                                             .edge_candidates = {0}});
+        d.by_edge[0].push_back(index);
+        d.by_entity[id].push_back(index);
+    }
+    int calls = 0;
+    Analytics analytics;
+    analytics.flow = [&](const Json &facts) {
+        ++calls;
+        EXPECT_EQ(facts.size(), 7);
+        EXPECT_EQ(facts.at("observed"), 11);
+        EXPECT_EQ(facts.at("hours"), Json::array({10, nullptr}));
+        EXPECT_EQ(facts.dump().find("private"), std::string::npos);
+        return estimate_flow(facts);
+    };
+    const Json all = {{"area", "all"}};
+    const Json small = {{"area", "all"}, {"from", iso_time(d.start + 3600000)}};
+    const auto rows =
+        compare_flow(d, graph, {{"queries", Json::array({all, small})}}, analytics).at("results");
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(rows[0]["method"], "coverage");
+    EXPECT_TRUE(rows[0]["by_hour"][1]["people"].is_null());
+    EXPECT_TRUE(rows[1]["suppressed"]);
+}
+
+TEST(Quality, MissingDenominatorsAndZeroTruthAreNotPerfectScores) {
+    const auto result = score_quality(
+        {{"matched_m", 0},
+         {"total_m", 0},
+         {"correct", 0},
+         {"linked", 0},
+         {"position_errors_m", Json::array()},
+         {"windows", Json::array({{{"truth", 0}, {"estimate", 1}, {"ci90", {0, 2}}}})}});
+    for (const auto &metric : result.at("metrics"))
+        EXPECT_TRUE(metric.is_null());
+    EXPECT_EQ(result.at("flow_samples"), 0);
+    EXPECT_TRUE(result["scores"][0]["error"].is_null());
+    EXPECT_EQ(result["scores"][0]["covered"], true);
+}
+
+TEST(Analytics, NativeAndServiceContractsShareTheSameExamples) {
+    std::ifstream input(std::string(TRASSA_SOURCE_DIR) + "/tests/analytics_cases.json");
+    ASSERT_TRUE(input);
+    const auto examples = Json::parse(input);
+    for (const auto &example : examples.at("flow"))
+        EXPECT_EQ(estimate_flow(example.at("input")), example.at("expected")) << example.at("name");
+    for (const auto &example : examples.at("quality"))
+        EXPECT_EQ(score_quality(example.at("input")), example.at("expected")) << example.at("name");
 }

@@ -35,8 +35,9 @@ class JourneyPlanner {
     double distance(uint32_t from, uint32_t to) const;
     bool road(Journey &j, uint32_t to, TravelMode mode, double limit_m = 1e9);
     bool drive(Journey &j, uint32_t to, bool park_nearby);
-    bool bus(Journey &j, uint32_t to, uint32_t budget);
-    bool connect(Journey &j, uint32_t to, uint32_t budget);
-    bool metro(Journey &j, uint32_t to);
+    uint32_t nearest_stop(uint32_t node);
+    bool bus(Journey &j, uint32_t to, bool finish);
+    bool connect(Journey &j, uint32_t to, uint32_t rides);
+    bool metro(Journey &j, uint32_t to, uint32_t rides);
 };
 } // namespace trassa

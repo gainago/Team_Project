@@ -1,0 +1,49 @@
+#view-quality .quality-intro p,
+#view-quality .metric-label,
+#view-quality .metric-meta,
+#quality-selection { color: #53647b; }
+#quality-metrics { margin-bottom: 12px; }
+#quality-metrics .metric-label { font-size: 13px; font-weight: 650; }
+#quality-metrics .metric-meta {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#quality-metrics .tag { font-size: 11px; }
+#view-quality .pass-tag { background: #e8f4dc; color: #365b20; }
+#view-quality .fail-tag { background: #fff0df; color: #8b4515; }
+.quality-details {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  padding: 12px 18px;
+  margin-bottom: 24px;
+  background: #e7eef7;
+  border-radius: 12px;
+  color: #435774;
+  font-size: 13px;
+}
+.quality-details h3 { font-size: inherit; margin: 0; }
+.quality-details strong { color: var(--ink); margin-left: 6px; font-variant-numeric: tabular-nums; }
+#quality-size { margin-left: auto; font-size: 12px; }
+#view-quality .panel-header { flex-wrap: wrap; }
+#quality-filter { display: flex; flex-wrap: wrap; gap: 12px; }
+#quality-filter label { margin: 0; font-size: 12px; }
+#quality-filter select { margin-top: 4px; display: block; min-width: 144px; }
+#quality-selection { font-size: 13px; margin: 15px 20px 0; }
+#view-quality .quality-chart-wrap { margin-top: 4px; }
+#quality-table td:not(:first-child) { font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  #quality-metrics .metric-label { font-size: 12px; min-height: 3.2em; }
+  #quality-metrics .metric-meta { font-size: 11px; flex-direction: column; align-items: flex-start; }
+  .quality-details { gap: 6px 14px; padding: 12px; font-size: 12px; }
+  .quality-details h3 { width: 100%; }
+  #quality-size { margin: 4px 0 0; }
+  #quality-filter { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) 44%; gap: 8px; }
+  #quality-filter select { min-width: 0; width: 100%; padding-left: 8px; font-size: 12px; }
+  #quality-selection { font-size: 12px; margin: 12px 15px 0; }
+}
+#view-quality th, #view-quality td { color: #53647b; }
+#view-quality .table-scroll:focus-visible { outline: 3px solid var(--blue); outline-offset: -3px; }

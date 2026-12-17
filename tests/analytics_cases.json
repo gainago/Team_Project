@@ -1,0 +1,41 @@
+{
+  "flow": [
+    {
+      "name": "overlapping channels with a withheld hour",
+      "input": {"observed":69,"other":49,"cell":39,"overlap":19,"inferred":2,"detection":0.9,"hours":[20,null]},
+      "expected": {"people":100,"inferred":1,"ci90":[80,120],"method":"chapman","hours":[29,null]}
+    },
+    {
+      "name": "weak overlap uses coverage",
+      "input": {"observed":10,"other":0,"cell":10,"overlap":0,"inferred":0,"detection":1,"hours":[6,0]},
+      "expected": {"people":14,"inferred":0,"ci90":[10,18],"method":"coverage","hours":[9,0]}
+    },
+    {
+      "name": "an empty evaluation window",
+      "input": {"observed":0,"other":0,"cell":0,"overlap":0,"inferred":0,"detection":0,"hours":[0]},
+      "expected": {"people":0,"inferred":0,"ci90":[0,0],"method":"coverage","hours":[0]}
+    }
+  ],
+  "quality": [
+    {
+      "name": "ignore zero truth in both denominators",
+      "input": {
+        "matched_m":15,"total_m":20,"correct":2,"linked":4,"position_errors_m":[30,0,8,2],
+        "windows":[{"truth":0,"estimate":0,"ci90":[0,0]},{"truth":4,"estimate":3,"ci90":[1,4]},{"truth":8,"estimate":12,"ci90":[9,14]}]
+      },
+      "expected": {
+        "metrics":{"route_edge_recall":0.75,"identity_precision":0.5,"position_mean_m":10,"position_median_m":5,"flow_mape":0.375,"ci90_coverage":0.5},
+        "flow_samples":2,
+        "scores":[{"error":null,"covered":true},{"error":0.25,"covered":true},{"error":0.5,"covered":false}]
+      }
+    },
+    {
+      "name": "no denominators",
+      "input": {"matched_m":0,"total_m":0,"correct":0,"linked":0,"position_errors_m":[],"windows":[]},
+      "expected": {
+        "metrics":{"route_edge_recall":null,"identity_precision":null,"position_mean_m":null,"position_median_m":null,"flow_mape":null,"ci90_coverage":null},
+        "flow_samples":0,"scores":[]
+      }
+    }
+  ]
+}

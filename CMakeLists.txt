@@ -26,7 +26,8 @@ add_library(trassa_core
     team-a/route-service/manual.cpp
     team-a/route-service/evidence.cpp
     team-a/route-service/coverage.cpp
-    team-b/flow-service/flow.cpp)
+    team-b/flow-service/flow.cpp
+    team-b/flow-service/quality.cpp)
 target_include_directories(trassa_core PUBLIC core team-a/route-service team-b/flow-service)
 target_link_libraries(trassa_core PUBLIC OpenSSL::Crypto h3::h3 Threads::Threads)
 if(TARGET Boost::headers)
@@ -50,7 +51,7 @@ else()
     target_include_directories(trassa_core SYSTEM PRIVATE ${XXHASH_HEADERS})
 endif()
 target_compile_options(trassa_core PRIVATE -Wall -Wextra -Wpedantic -Wno-misleading-indentation)
-add_executable(trassa gateway/main.cpp gateway/postgres_store.cpp)
+add_executable(trassa gateway/main.cpp gateway/postgres_store.cpp gateway/analytics_client.cpp)
 target_link_libraries(trassa PRIVATE trassa_core Drogon::Drogon PostgreSQL::PostgreSQL)
 if(TRASSA_BUILD_TESTS)
     enable_testing()

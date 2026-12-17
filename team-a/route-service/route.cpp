@@ -72,12 +72,12 @@ struct Leg {
 };
 
 // Clip both end roads to the actual observations. Only the part travelled can meet a camera.
-std::optional<TimedPath> surface(const RoadGraph &g, const Snap &a, const Snap &b, int64_t start,
+std::optional<TimedPath> surface(const RoadGraph &g, const Snap &a, const Snap &b,
                                  const std::string &mode, bool alternative) {
     TimedPath path(a.position.point);
     const auto vehicle = mode == "bus" ? TravelMode::Bus : TravelMode::Car;
     auto travel = [&](uint64_t id, size_t begin, size_t end, Point endpoint) {
-        path.traverse(g.edges[id], int(begin), int(end) - 1, false, endpoint, vehicle, start);
+        path.traverse(g.edges[id], int(begin), int(end) - 1, false, endpoint, vehicle);
     };
     const auto &first = a.position, &last = b.position;
     if (first.edge != no_road && first.edge == last.edge && first.offset_m <= last.offset_m &&
@@ -93,7 +93,7 @@ std::optional<TimedPath> surface(const RoadGraph &g, const Snap &a, const Snap &
             const auto &edge = g.edges[first.edge];
             travel(first.edge, first.segment + 1, edge.geometry.size() - 1, edge.geometry.back());
         } else if (first.edge == no_road)
-            path.append(g.nodes[a.out].point, speed_kmh(TravelMode::Walk, 0, start));
+            path.append(g.nodes[a.out].point, speed_kmh(TravelMode::Walk, 0));
         for (auto id : middle) {
             const auto &edge = g.edges[id];
             travel(id, 1, edge.geometry.size() - 1, edge.geometry.back());
@@ -101,7 +101,7 @@ std::optional<TimedPath> surface(const RoadGraph &g, const Snap &a, const Snap &
         if (b.in != b.out)
             travel(last.edge, 1, last.segment + 1, last.point);
         else if (last.edge == no_road)
-            path.append(last.point, speed_kmh(TravelMode::Walk, 0, start));
+            path.append(last.point, speed_kmh(TravelMode::Walk, 0));
     }
     if (std::any_of(path.ids.begin(), path.ids.end(),
                     [&](auto id) { return !driveable(g.edges[id]); }))
@@ -163,7 +163,7 @@ struct Interval {
             for (auto station : path.stations)
                 leg.geometry.push_back(g.metro.stations[station].point);
         } else {
-            auto result = surface(g, from, to, a.obs->ts_ms, mode, alternative);
+            auto result = surface(g, from, to, mode, alternative);
             if (!result)
                 return {};
             leg.mode = mode;
@@ -468,7 +468,7 @@ Json reconstruct(const Dataset &d, const RoadGraph &g, uint64_t entity, int64_t 
         variants.push_back(assemble(g, obs, matrix, candidate));
     }
     auto result = variants.empty() ? assemble(g, obs, matrix, {}) : variants.front();
-    result["traffic_model"] = "synthetic";
+    result["traffic_model"] = traffic_model;
     result["entity_id"] = entity;
     result["from"] = iso_time(from);
     result["to"] = iso_time(to);

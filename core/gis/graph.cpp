@@ -44,7 +44,8 @@ void RoadGraph::load(const std::string &file) {
         if (edge.length < 0.01)
             return;
         boost::add_edge(edge.src, edge.dst,
-                        Weight{edge.length / (std::max(5.0, edge.speed) / 3.6), edge.id}, graph);
+                        Weight{travel_seconds(TravelMode::Car, edge.speed, edge.length), edge.id},
+                        graph);
         double minx = 180, miny = 90, maxx = -180, maxy = -90;
         for (auto p : edge.geometry) {
             minx = std::min(minx, p.lon);
@@ -249,7 +250,7 @@ std::vector<uint64_t> RoadGraph::reachable(uint32_t from, double seconds) const 
         graph, from, boost::weight_map(boost::get(&Weight::seconds, graph)).distance_map(d.data()));
     std::vector<uint64_t> out;
     for (const auto &e : edges)
-        if (d[e.src] + e.length / (e.speed / 3.6) <= seconds)
+        if (d[e.src] + travel_seconds(TravelMode::Car, e.speed, e.length) <= seconds)
             out.push_back(e.id);
     return out;
 }
@@ -301,7 +302,7 @@ Json RoadGraph::route_json(const std::vector<uint64_t> &ids, int64_t at_ms) cons
         const auto &e = edges.at(i);
         for (auto p : e.geometry)
             c.push_back(coordinate(p));
-        sec += travel_seconds(TravelMode::Car, e.speed, e.length, at_ms + std::llround(sec * 1000));
+        sec += travel_seconds(TravelMode::Car, e.speed, e.length);
     }
     return {{"type", "Feature"},
             {"geometry", {{"type", "LineString"}, {"coordinates", c}}},
@@ -309,7 +310,7 @@ Json RoadGraph::route_json(const std::vector<uint64_t> &ids, int64_t at_ms) cons
              {{"edge_ids", ids},
               {"distance_m", path_length(ids)},
               {"duration_s", sec},
-              {"traffic_model", "synthetic"},
+              {"traffic_model", traffic_model},
               {"from_ms", at_ms}}}};
 }
 std::vector<uint64_t> RoadGraph::resolve(const Json &s) const {
