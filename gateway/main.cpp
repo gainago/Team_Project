@@ -1,3 +1,4 @@
+#include "analytics_client.hpp"
 #include "common/types.hpp"
 #include "flow.hpp"
 #include "gis/graph.hpp"
@@ -19,6 +20,8 @@ struct Session {
     int64_t expires;
 };
 struct Server {
+    AnalyticsClient services;
+    Analytics analytics = services.callbacks();
     RoadGraph graph;
     std::unique_ptr<MappingEngine> mapping;
     std::unique_ptr<PostgresStore> postgres;
@@ -295,9 +298,9 @@ struct Server {
             return json({{"observers", out}});
         }
         if (path == "/api/v1/flow/count" && method == drogon::Post)
-            return json(count_flow(d, graph, body));
+            return json(count_flow(d, graph, body, true, analytics));
         if (path == "/api/v1/flow/compare" && method == drogon::Post)
-            return json(compare_flow(d, graph, body));
+            return json(compare_flow(d, graph, body, analytics));
         if (path == "/api/v1/route/shortest" && method == drogon::Post) {
             auto point = [](const Json &v) { return Point{v.at("lat"), v.at("lon")}; };
             auto ids = graph.path(graph.nearest_node(point(body.at("from"))),
@@ -410,7 +413,7 @@ struct Server {
             std::lock_guard lock(quality_mutex);
             if (quality_cache.is_null() ||
                 quality_cache.value("fingerprint", std::string()) != d.fingerprint)
-                quality_cache = evaluate(d, graph);
+                quality_cache = evaluate(d, graph, analytics);
             return json(quality_cache);
         }
         if (path == "/api/v1/export/raw") {
@@ -511,7 +514,7 @@ int main(int argc, char **argv) {
                     (data ? "1" : "0") + "\n";
                 auto response = drogon::HttpResponse::newHttpResponse();
                 response->setContentTypeString("text/plain; version=0.0.4");
-                response->setBody(text);
+                response->setBody(text + server.services.metrics());
                 cb(response);
             },
             {drogon::Get});
